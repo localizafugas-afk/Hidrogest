@@ -326,10 +326,20 @@ window.hgOSVisivel = function(o){
   if(!o) return false;
   const u=window.currentUser;
   if(!u) return true;                                                     // antes do login não filtra
+  // v16.43 — técnico AUXILIAR: não lhe aparece nada desta OS (nem OS nem relatório); só recebe o aviso do agendamento com quem vai
+  if(u.role==='tecnico' && (o.tecnicos||[]).length>1 && (o.tecnicos||[]).includes(u.id)){
+    const _pr=(typeof osTecnicoPrincipal==='function')?osTecnicoPrincipal(o):(o.tecnicoPrincipal||o.tecnicos[0]);
+    if(_pr && _pr!==u.id) return false;
+  }
   if(!window.hgOSIncompletaOuFalha(o)) return true;
   const d=String(o.data||'').slice(0,10);
+  if(u.role==='admin') return true;                                       // v16.43 — todos os administradores veem tudo
   if(d && d<window.HG_OS_CORTE) return (u.email||'').toLowerCase()===window.HG_OS_ALDO_EMAIL;
-  if(u.role==='tecnico') return (o.tecnicos||[]).includes(u.id);
+  if(u.role==='tecnico'){
+    if(!(o.tecnicos||[]).includes(u.id)) return false;
+    const _pr=(typeof osTecnicoPrincipal==='function')?osTecnicoPrincipal(o):null;
+    return true;
+  }
   return true;
 };
 window.hgAplicarVisibilidadeOS = function(){
@@ -465,7 +475,7 @@ function attachListeners() {
   onSnapshot(COLS.mensagens_internas, snap => {
     const todas = snap.docs.map(d=>({_firebaseId:d.id,...d.data()}));
     window.DB.mensagens_internas = todas;
-    const naoLidas = todas.filter(m=>!m.lida && (m.tipo==='pedido_fatura'||m.tipo==='ordem_compra'));
+    const naoLidas = todas.filter(m=>!m.lida && (m.tipo==='pedido_fatura'));
     const pendFatura = todas.filter(m=>!m.documentoEmitido && m.tipo==='pedido_fatura' && !m.arquivado && !(typeof osMsgNaoFaturavel==='function' && osMsgNaoFaturavel(m)));
     adminAtualizarBadgeMensagens(pendFatura.length);
     if(naoLidas.length > 0) adminMostrarNovasMensagens(naoLidas);
@@ -521,10 +531,12 @@ function onDataChange() {
   renderLogin();
   if (!window.currentUser) return;
   // Se o utilizador atual foi desativado ou eliminado, fazer logout automático
-  const userStillActive = window.DB.users.find(u => u.id === window.currentUser.id && u.active);
-  if (!userStillActive) { logout(); return; }
-  // Atualizar o utilizador atual com dados mais recentes
-  window.currentUser = window.DB.users.find(u => u.id === window.currentUser.id);
+  // v16.43 — só termina a sessão se o utilizador estiver EXPLICITAMENTE desativado. Antes, bastava a lista de
+  // utilizadores estar vazia/incompleta por instantes (reconexão, cache, perda de rede) para a app "fechar sozinha".
+  const _uAtual = (window.DB.users||[]).find(u => u.id === window.currentUser.id);
+  if (_uAtual && _uAtual.active === false) { logout(); return; }
+  // Atualizar o utilizador atual com dados mais recentes (se não vier na lista, mantém o que já tem)
+  if (_uAtual) window.currentUser = _uAtual;
   renderSidebar();
   const page = document.querySelector('.page.active');
   if (page) {
@@ -1487,7 +1499,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     </div>
     <div class="sync-badge" style="margin:16px auto 0;width:fit-content;">🟢 Dados sincronizados em tempo real</div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid #eef2f6;font-size:9px;color:#cbd5e1;text-align:center;line-height:1.7;">
-      HidroGest v16.38<br>
+      HidroGest v16.43<br>
       © 2025 Valentim Fialho Unip. Lda<br>
       NIF 517 551 543
     </div>
@@ -1512,7 +1524,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     <div class="user-pill" id="user-pill"></div>
     <button class="logout-btn" onclick="logout()">🚪 Terminar Sessão</button>
     <div style="padding:6px 0 0;font-size:9px;color:#94a3b8;line-height:1.6;text-align:center;">
-      HidroGest v16.38<br>
+      HidroGest v16.43<br>
       © 2025 Valentim Fialho Unip. Lda · NIF 517 551 543
     </div>
   </div>
@@ -2106,7 +2118,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
   <div id="os-lista-view" style="display:none;">
     <div class="sh">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
-        <button onclick="osVoltarHome()" style="padding:6px 12px;border:1.5px solid #e2e8f0;border-radius:8px;background:#fff;font-size:13px;font-weight:700;cursor:pointer;color:#475569;">← Voltar</button>
+        <button onclick="osVoltarHome()" style="display:none;padding:6px 12px;border:1.5px solid #e2e8f0;border-radius:8px;background:#fff;font-size:13px;font-weight:700;cursor:pointer;color:#475569;">← Voltar</button>
         <div class="sh-title" id="os-lista-titulo">Ordens de Serviço</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -2325,7 +2337,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
   <div id="rp-lista-view" style="display:none;">
     <div class="sh" style="flex-wrap:wrap;gap:8px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
-        <button onclick="rpVoltarHome()" style="padding:6px 12px;border:1.5px solid #e2e8f0;border-radius:8px;background:#fff;font-size:13px;font-weight:700;cursor:pointer;color:#475569;">← Voltar</button>
+        <button onclick="rpVoltarHome()" style="display:none;padding:6px 12px;border:1.5px solid #e2e8f0;border-radius:8px;background:#fff;font-size:13px;font-weight:700;cursor:pointer;color:#475569;">← Voltar</button>
         <div class="sh-title" id="rp-lista-titulo">Relatórios</div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -4916,11 +4928,9 @@ function renderSidebar(){
       nav+=`<div class="ni" data-page="despesas" onclick="navigate('despesas',this)"><span class="ico">🧾</span> Despesas${_dN>0?`<span class="nb" title="${_dN} este mês · €${fmt(_dMV)}">${_dN}</span>`:''}</div>`;
     }
     nav+=`<div class="ni" data-page="faturas-desp" onclick="navigate('faturas-desp',this)"><span class="ico">📎</span> Faturas Despesas</div>`;
-    const ocPend=(window.DB.mensagens_internas||[]).filter(m=>!m.lida&&m.tipo==='ordem_compra'&&!m.arquivado).length;
     nav+=`<div class="nav-group">Compras</div>`;
     nav+=`<div class="ni" data-page="produtos" onclick="navigate('produtos',this)"><span class="ico">📦</span> Produtos</div>`;
     nav+=`<div class="ni" data-page="fornecedores" onclick="navigate('fornecedores',this)"><span class="ico">🏪</span> Fornecedores</div>`;
-    nav+=`<div class="ni" data-page="ordens-compra" onclick="navigate('ordens-compra',this)"><span class="ico">🛒</span> Ordens de Compra${ocPend>0?`<span class="nb" style="background:#7c3aed;">${ocPend}</span>`:''}</div>`;
   }
   if(r==='gerente'||r==='admin'||r==='supervisor'){
     nav+=`<div class="nav-group">Gestão</div>`;
@@ -4973,7 +4983,6 @@ if(typeof window.navigate === 'function'){
     __navOrig.call(this, page, el);
     if(page==='produtos')      setTimeout(()=>{ if(typeof prodRender==='function') prodRender(); }, 100);
     if(page==='fornecedores')  setTimeout(()=>{ if(typeof fornRender==='function') fornRender(); }, 100);
-    if(page==='ordens-compra') setTimeout(()=>{ if(typeof ocAdminRender==='function') ocAdminRender(); }, 100);
   };
 }
 
@@ -5035,7 +5044,7 @@ function navigate(page,el){
     'auditoria':'Auditoria do Sistema','localizacao':'Localização dos Técnicos','otimizacao':'Optimização de Rotas','configuracoes':'⚙️ Configurações',
     'relat-pesquisa':'📄 Relatórios de Pesquisa',
     'propostas':'📋 Propostas Comerciais',
-    'produtos':'📦 Produtos','fornecedores':'🏪 Fornecedores','ordens-compra':'🛒 Ordens de Compra','alteracoes-valor':'💱 Alterações de Valor','arquivo-morto':'🗄️ Arquivo Morto',
+    'produtos':'📦 Produtos','fornecedores':'🏪 Fornecedores','alteracoes-valor':'💱 Alterações de Valor','arquivo-morto':'🗄️ Arquivo Morto',
   };
   document.getElementById('tb-title').textContent=titles[page]||page;
   document.getElementById('btn-new-rec').style.display=(page==='recebimentos')?'inline-flex':'none';
@@ -5071,7 +5080,7 @@ function navigate(page,el){
       }, 400);
     }
   }
-  if(page==='lista-os')     { osVoltarHome(); }
+  if(page==='lista-os')     { osAbrirLista(''); }   // v16.43 — abre direto a lista completa
   if(page==='clientes-os')  { osRenderClientes(); }
   if(page==='prop-calendario')     { propSetVista(propVistaAtual||'calendario'); }
   if(page==='administradoras') { renderAdministradoras(); ncPopularAdministradoras(); }
@@ -5086,7 +5095,7 @@ function navigate(page,el){
   }
   if(page==='localizacao')  locRender();
   if(page==='otimizacao')    rotRender();
-  if(page==='relat-pesquisa'){ rpVoltarHome(); }
+  if(page==='relat-pesquisa'){ rpAbrirLista(''); }   // v16.43 — abre direto a lista completa
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -5130,7 +5139,7 @@ function tecRenderBriefingRelatorios(){
   const jaViu = sessionStorage.getItem(chaveVisto); // só mostra uma vez por sessão/dia
 
   const ordens = (window.DB.ordens||[]).filter(o=>
-    o.estado==='concluida' && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) && (o.tecnicos||[]).includes(window.currentUser.id)
+    o.estado==='concluida' && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) && osTecnicoPrincipal(o)===window.currentUser.id
   );
   const rels = window.DB.relatorios_pesquisa||[];
 
@@ -7218,6 +7227,7 @@ function hgComissaoResumoAno(ano){
   const tecs=hgFechoTecnicos(todas), meses={};
   for(let m=1;m<=12;m++) meses[ano+'-'+String(m).padStart(2,'0')]={};
   todas.forEach(e=>{ const r=meses[e.mes]; if(!r) return; const k=e.owner; (r[k]=r[k]||{net:0,com:0,n:0}); r[k].net+=e.net; r[k].com+=e.net*e.taxa; r[k].n++; });
+  try{ tecs.forEach(t=>{ Object.keys(meses).forEach(m=>{ const es=hgEstornosGarantia(t.id,m); if(es.length){ const k=t.id, r=meses[m]; (r[k]=r[k]||{net:0,com:0,n:0}); r[k].com-=es.reduce((a,e)=>a+e.valor,0); } }); }); }catch(_e){}   // v16.43 — estorno de garantia
   return {tecs, meses};
 }
 window.hgComissaoResumoAno=hgComissaoResumoAno;
@@ -7236,19 +7246,54 @@ function hgComissaoTecnico(uid, periodo, opts){
     .sort((a,b)=>a.data<b.data?-1:1)
     .map(e=>({...e, com:e.net*e.taxa}));
   const base=os.reduce((a,e)=>a+e.net,0);
-  const total=os.reduce((a,e)=>a+e.com,0);
-  return {os, base, taxa:(base?total/base:hgComissaoTaxa()), total};
+  const bruto=os.reduce((a,e)=>a+e.com,0);
+  const estornos=hgEstornosGarantia(uid, periodo, opts);
+  const totalEstorno=estornos.reduce((a,e)=>a+e.valor,0);
+  return {os, base, taxa:(base?bruto/base:hgComissaoTaxa()), bruto, estornos, totalEstorno, total:bruto-totalEstorno};
 }
 window.hgComissaoTecnico=hgComissaoTecnico;
+// v16.43 — Garantia: a comissão já paga na OS original é descontada ao valor a pagar ao técnico dessa OS.
+// Identifica o cliente pela OS de garantia → OS original (osOriginalId) ou, se faltar, o último trabalho concluído do mesmo cliente.
+function hgEstornosGarantia(uid, periodo, opts){
+  opts=opts||{};
+  const todas=_fechoTodasOS(); const porId={}; todas.forEach(e=>{ porId[e.id]=e; });
+  const out=[];
+  (window.DB.ordens||[]).forEach(g=>{
+    if(g.garantia!==true || g.garantiaComCobranca) return;
+    if(g.estado==='cancelada'||g.estado==='perdida') return;
+    const dg=String(g.data||'').slice(0,10);
+    if(opts.de||opts.ate){ if((opts.de&&dg<opts.de)||(opts.ate&&dg>opts.ate)) return; } else if(dg.slice(0,7)!==periodo) return;
+    let orig=g.osOriginalId?porId[g.osOriginalId]:null, inferido=false;
+    if(!orig && g.clienteId){
+      const cand=todas.filter(e=>{ const oo=(window.DB.ordens||[]).find(x=>x.id===e.id); return oo && oo.clienteId===g.clienteId && e.data<=dg; }).sort((a,b)=>a.data<b.data?1:-1);
+      if(cand.length){ orig=cand[0]; inferido=true; }
+    }
+    if(!orig || orig.owner!==uid) return;
+    const cli=g.clienteNomeSnapshot||g.clienteNome||orig.cliente||((window.DB.clientes||[]).find(c=>c.id===g.clienteId)||{}).nome||'';
+    out.push({garantiaId:g.id, origId:orig.id, data:dg, cliente:cli, valor:orig.net*orig.taxa, inferido});
+  });
+  return out;
+}
+window.hgEstornosGarantia=hgEstornosGarantia;
 
+function _commEstornosHtml(c){
+  if(!c.estornos||!c.estornos.length) return '';
+  const td='padding:5px 6px;border-bottom:1px solid #fecaca;';
+  return `<div style="margin-top:10px;background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#991b1b;">
+    <div style="font-weight:800;margin-bottom:6px;">🛡️ Garantia — valor a abater ao que se paga ao técnico</div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="text-align:left;"><th style="${td}">Garantia</th><th style="${td}">OS original</th><th style="${td}">Cliente</th><th style="${td}text-align:right;">Comissão já paga</th></tr></thead>
+    <tbody>${c.estornos.map(e=>`<tr><td style="${td}">${e.garantiaId}</td><td style="${td}">${e.origId}${e.inferido?' <span title="OS original não indicada: assumido o último trabalho deste cliente">⚠️</span>':''}</td><td style="${td}">${_commEsc(e.cliente)}</td><td style="${td}text-align:right;font-weight:700;">−€${fmt(e.valor)}</td></tr>`).join('')}</tbody></table>
+    <div style="display:flex;justify-content:space-between;margin-top:8px;font-weight:700;"><span>Comissão bruta €${fmt(c.bruto)} − estorno €${fmt(c.totalEstorno)}</span><span style="font-size:14px;">A pagar: €${fmt(c.total)}</span></div></div>`;
+}
 function _commTabelaOS(c){
-  if(!c.os.length) return '<div style="font-size:12px;color:var(--text3);padding:8px 0;">Sem trabalhos concluídos neste período.</div>';
+  if(!c.os.length && !(c.estornos&&c.estornos.length)) return '<div style="font-size:12px;color:var(--text3);padding:8px 0;">Sem trabalhos concluídos neste período.</div>';
+  if(!c.os.length) return _commEstornosHtml(c);
   const th='padding:5px 6px;border-bottom:1px solid var(--border);', td='padding:5px 6px;border-bottom:1px solid #f1f5f9;';
   const pc=t=>(Math.round(t*1000)/10).toString().replace('.',',')+'%';
   return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;">
     <thead><tr style="text-align:left;color:var(--text3);"><th style="${th}">OS</th><th style="${th}">Data</th><th style="${th}">Cliente</th><th style="${th}">Serviço</th><th style="${th}text-align:right;">Valor s/IVA</th><th style="${th}text-align:right;">%</th><th style="${th}text-align:right;">Comissão</th></tr></thead>
     <tbody>${c.os.map(e=>`<tr><td style="${td}">${e.id}</td><td style="${td}">${e.data.split('-').reverse().join('/')}</td><td style="${td}">${_commEsc(e.cliente)}</td><td style="${td}">${_commEsc(e.servico||'—')}</td><td style="${td}text-align:right;">€${fmt(e.net)}</td><td style="${td}text-align:right;">${pc(e.taxa)}${hgBonusSabado({data:e.data,servicoId:e.servicoId})?' <span title="inclui bónus de sábado">📅</span>':''}</td><td style="${td}text-align:right;font-weight:700;">€${fmt(e.com)}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><td colspan="4" style="padding:6px;font-weight:700;">Total</td><td style="padding:6px;text-align:right;font-weight:700;">€${fmt(c.base)}</td><td></td><td style="padding:6px;text-align:right;font-weight:800;color:var(--green);">€${fmt(c.total)}</td></tr></tfoot></table></div>`;
+    <tfoot><tr><td colspan="4" style="padding:6px;font-weight:700;">Total</td><td style="padding:6px;text-align:right;font-weight:700;">€${fmt(c.base)}</td><td></td><td style="padding:6px;text-align:right;font-weight:800;color:var(--green);">€${fmt(c.total)}</td></tr></tfoot></table></div>${_commEstornosHtml(c)}`;
 }
 
 // ── Ecrã do técnico: só vê o seu ──
@@ -7288,7 +7333,7 @@ function hgFechoHtml(periodo, paraImprimir){
   const fTec=window._commTec||'';
   const opts={de:window._commDe||'', ate:window._commAte||''};
   const tecs=hgFechoTecnicos(todas).filter(t=>!fTec||t.id===fTec);
-  const cs=tecs.map(t=>({t, c:hgComissaoTecnico(t.id, periodo, opts)})).filter(x=>x.c.os.length || fTec);
+  const cs=tecs.map(t=>({t, c:hgComissaoTecnico(t.id, periodo, opts)})).filter(x=>x.c.os.length || x.c.estornos.length || fTec);
   const totalGeral=cs.reduce((a,x)=>a+x.c.total,0);
   const rotulo=(opts.de||opts.ate)?((opts.de||'…')+' a '+(opts.ate||'…')):periodo;
   return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
@@ -7697,7 +7742,8 @@ window.hgTecReceita = function(o, fallbackId){
     // em OS com 2+ técnicos, quem está na lista "sem receita em dupla" (Aldo) nunca fica com a receita
     const cand = ids.length>1 ? ids.filter(id=>!window.HG_TEC_SEM_RECEITA_EM_DUPLA.some(t=>nomeDe(id).includes(norm(t)))) : ids;
     const base = cand.length ? cand : ids;
-    dono = base.find(id=>window.HG_TEC_PRIORITARIOS.some(t=>nomeDe(id).includes(norm(t)))) || base[0];
+    const _pri=(typeof osTecnicoPrincipal==='function')?osTecnicoPrincipal(o):null;     // v16.43 — o principal (responsável pelo relatório) fica com a receita
+    dono = (ids.length>1 && _pri && base.includes(_pri)) ? _pri : (base.find(id=>window.HG_TEC_PRIORITARIOS.some(t=>nomeDe(id).includes(norm(t)))) || base[0]);
   }
   // redireciona (ex.: trabalhos do Hamza → Higor; o Hamza fica sem receita)
   const nd=nomeDe(dono);
@@ -9233,6 +9279,7 @@ async function osRetomarTrabalho(id){
   ultima.fim=new Date().toISOString();
   try{
     await window.fsSetMerge('ordens', id, {pausas, pausaAtiva:false});
+    Object.assign(os,{pausas,pausaAtiva:false});
     toast('▶️ Trabalho retomado — a contar novamente.','▶️');
     auditLog('os_retomada', `OS ${id} retomada por ${window.currentUser?.name||''}`);
     if(typeof osAbrirDetalhe==='function') osAbrirDetalhe(id);
@@ -11454,6 +11501,17 @@ async function osSalvar(){
 
   const tecs=[...document.querySelectorAll('#os-tec-checkboxes input:checked')].map(x=>x.value);
   if(!tecs.length){ toast('Seleccione pelo menos um técnico!','⚠️'); return; }
+  // v16.43 — com 2+ técnicos é obrigatório escolher o técnico principal (fica com a OS e o relatório)
+  if(tecs.length>1){
+    const _pv=document.getElementById('os-tec-principal')?.value||'';
+    if(!_pv || !tecs.includes(_pv)){
+      toast('Escolha o TÉCNICO PRINCIPAL (responsável pela OS e pelo relatório) antes de guardar.','⚠️',6000);
+      const _g=document.getElementById('os-tec-principal-group');
+      if(_g){ _g.style.display='block'; try{ _g.scrollIntoView({behavior:'smooth',block:'center'}); }catch(_e){} }
+      const _s=document.getElementById('os-tec-principal'); if(_s){ _s.style.outline='2px solid #dc2626'; setTimeout(()=>{ _s.style.outline=''; },4000); try{ _s.focus(); }catch(_e){} }
+      return;
+    }
+  }
 
   // ── Validação: campos obrigatórios de comunicação ──────────
   const _cliParaVal = (window.DB.clientes||[]).find(c=>c.id===cliId) || window._osCliObjPendente;
@@ -11962,12 +12020,18 @@ window.osNotificarTecnicos = async function osNotificarTecnicos(os, tipo){
     });
   }
 
+  // v16.43 — com quem vai: principal (faz a OS e o relatório) e auxiliar(es)
+  const _nomeU=id=>((window.DB.users||[]).find(u=>u.id===id)||{}).name||'';
+  const _princId=(typeof osTecnicoPrincipal==='function')?osTecnicoPrincipal(os):((os.tecnicos||[])[0]);
+  const _auxNomes=(os.tecnicos||[]).filter(id=>id!==_princId).map(_nomeU).filter(Boolean);
+  const _equipaTxt=((os.tecnicos||[]).length>1 && _princId)?(' — Técnico principal: '+_nomeU(_princId)+(_auxNomes.length?' · Auxiliar: '+_auxNomes.join(', '):'')):'';
+
   // ── Push (badge + notificação, mesmo com a app fechada) ───────
   if(typeof window.pushEnviarParaTecnicos==='function'){
     window.pushEnviarParaTecnicos(
       tecnicosFinais,
       `🔧 ${tipoLabel}`,
-      `OS ${os.id} — ${cli.nome||'—'} — ${dataFmt} ${horaIni}`,
+      `OS ${os.id} — ${cli.nome||'—'} — ${dataFmt} ${horaIni}`+_equipaTxt,
       os.id
     );
   }
@@ -11990,17 +12054,26 @@ window.osNotificarTecnicos = async function osNotificarTecnicos(os, tipo){
     console.warn('⚠️ Nenhum técnico com email para notificar');
   }
   for(const tec of tecUsers){
+    // v16.43 — papel e parceiro de equipa neste agendamento
+    let _papel='';
+    if((os.tecnicos||[]).length>1 && _princId){
+      _papel = (tec.id===_princId)
+        ? ('És o TÉCNICO PRINCIPAL desta OS (responsável pela OS e pelo relatório).'+(_auxNomes.length?' Vais com: '+_auxNomes.join(', ')+' (auxiliar).':''))
+        : ('Vais como AUXILIAR com '+_nomeU(_princId)+' (técnico principal). O relatório fica a cargo dele — não tens de fazer nada no sistema.');
+    }
+    const _corpoT=_papel?(corpo+'\n\n'+_papel):corpo;
+    const _corpoHtmlT=_papel?(corpoHtml+'<p style="margin:12px 0;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:14px;color:#9a3412;">👥 '+_papel+'</p>'):corpoHtml;
     await ejsEnviarComInit('tecnico', {
       to_email:    tec.email,
       to_name:     tec.name||'',
       assunto,
       subject:     assunto,
-      corpo,
-      message:     corpo,
-      body:        corpo,
-      content:     corpo,
-      html_body:   corpoHtml,
-      html_message:corpoHtml,
+      corpo:       _corpoT,
+      message:     _corpoT,
+      body:        _corpoT,
+      content:     _corpoT,
+      html_body:   _corpoHtmlT,
+      html_message:_corpoHtmlT,
       assinatura,
       servico:     srv.nome||'',
       os_id:       os.id||'',
@@ -13668,11 +13741,11 @@ function osAbrirDetalhe(id){
   const _gDesta = (typeof window.osGarantiasDe==='function') ? window.osGarantiasDe(id) : [];
   let _garantiaBanner='';
   if(o.osOriginalId && o.garantia){
-    const _est = _gOrig ? (parseFloat(_gOrig.net)||0)*0.05 : 0;
-    _garantiaBanner += `<div style="background:#fff7ed;border:1.5px solid #fed7aa;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#9a3412;">🛡️ <strong>Garantia da OS ${o.osOriginalId}</strong>${_gOrig?` <a href="#" onclick="event.preventDefault();closeMo('mo-os-tec');osAbrirDetalhe('${o.osOriginalId}');return false;" style="color:#c2410c;font-weight:700;">abrir →</a>`:' <span style="color:#b45309;">(OS original não encontrada)</span>'}<div style="margin-top:4px;">Estorna a comissão da OS original: <strong>−${_fmtE(_est)}</strong> (5% de ${_fmtE(_gOrig?(parseFloat(_gOrig.net)||0):0)} s/IVA).${(o.garantiaComCobranca&&(parseFloat(o.net)||0)>0)?` Esta garantia tem cobrança — gera comissão própria de ${_fmtE((parseFloat(o.net)||0)*0.05)}.`:''}</div></div>`;
+    const _est = _gOrig ? (parseFloat(_gOrig.net)||0)*((typeof hgTaxaOS==='function')?hgTaxaOS(_gOrig):0.05) : 0;
+    _garantiaBanner += `<div style="background:#fff7ed;border:1.5px solid #fed7aa;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#9a3412;">🛡️ <strong>Garantia da OS ${o.osOriginalId}</strong>${_gOrig?` <a href="#" onclick="event.preventDefault();closeMo('mo-os-tec');osAbrirDetalhe('${o.osOriginalId}');return false;" style="color:#c2410c;font-weight:700;">abrir →</a>`:' <span style="color:#b45309;">(OS original não encontrada)</span>'}<div style="margin-top:4px;">Estorna a comissão da OS original: <strong>−${_fmtE(_est)}</strong> (${Math.round(((_gOrig&&typeof hgTaxaOS==='function')?hgTaxaOS(_gOrig):0.05)*1000)/10}% de ${_fmtE(_gOrig?(parseFloat(_gOrig.net)||0):0)} s/IVA).${(o.garantiaComCobranca&&(parseFloat(o.net)||0)>0)?` Esta garantia tem cobrança — gera comissão própria de ${_fmtE((parseFloat(o.net)||0)*((typeof hgTaxaOS==='function')?hgTaxaOS(o):0.05))}.`:''}</div></div>`;
   }
   if(_gDesta.length){
-    _garantiaBanner += `<div style="background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#991b1b;">🛡️ <strong>Tem retorno de garantia</strong> (${_gDesta.map(g=>g.id).join(', ')}). Comissão desta OS estornada: <strong>−${_fmtE((parseFloat(o.net)||0)*0.05)}</strong> (5% de ${_fmtE(parseFloat(o.net)||0)} s/IVA).</div>`;
+    _garantiaBanner += `<div style="background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#991b1b;">🛡️ <strong>Tem retorno de garantia</strong> (${_gDesta.map(g=>g.id).join(', ')}). Comissão desta OS estornada: <strong>−${_fmtE((parseFloat(o.net)||0)*((typeof hgTaxaOS==='function')?hgTaxaOS(o):0.05))}</strong> (${Math.round(((typeof hgTaxaOS==='function')?hgTaxaOS(o):0.05)*1000)/10}% de ${_fmtE(parseFloat(o.net)||0)} s/IVA).</div>`;
   }
 
   // v16.33 — Histórico do local: mostra os 2 últimos relatórios completos de OS anteriores neste mesmo local/cliente
@@ -14274,7 +14347,7 @@ function cronoFlutuanteTick(){
 
   // ── Ao fim de 4h de trabalho contínuo (a contar), pausa sozinho e toca o telemóvel ──
   if(!pausado){
-    if(_crono4hAlvo[emCurso.id]==null) _crono4hAlvo[emCurso.id]=CRONO_LIMITE_SEG;
+    if(_crono4hAlvo[emCurso.id]==null) _crono4hAlvo[emCurso.id]=CRONO_LIMITE_SEG*(((emCurso.pausas||[]).filter(p=>p&&p.auto4h).length)+1);   // v16.41 — não volta a pausar em ciclo depois de recarregar a app
     if(s>=_crono4hAlvo[emCurso.id] && !_crono4hAPausar[emCurso.id]){
       _crono4hAPausar[emCurso.id]=true;
       _crono4hAlvo[emCurso.id]+=CRONO_LIMITE_SEG; // próximo aviso, se continuar depois de retomar
@@ -14293,11 +14366,12 @@ function cronoFlutuanteTick(){
   const contBtn=document.getElementById('crono-flutuante-continuar');
   if(tempoEl) tempoEl.textContent=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;
   if(osEl) osEl.textContent=`${emCurso.id} · ${(cli.nome||'').slice(0,22)}`;
-  if(labelEl) labelEl.textContent = pausado ? '⏸️ Pausado — 4h atingidas' : 'Trabalho em curso';
+  const _pArr=emCurso.pausas||[]; const _pAuto=pausado && !!(_pArr[_pArr.length-1]&&_pArr[_pArr.length-1].auto4h);   // v16.41 — pausa automática das 4h vs. pausa manual
+  if(labelEl) labelEl.textContent = pausado ? (_pAuto?'⏸️ Pausado — 4h atingidas':'⏸️ Em pausa') : 'Trabalho em curso';
   if(dotEl) dotEl.style.animation = pausado ? 'none' : 'cronoBlink 1.2s infinite';
   if(contBtn) contBtn.style.display = pausado ? 'block' : 'none';
   const encBtn=document.getElementById('crono-flutuante-encerrar');
-  if(encBtn) encBtn.style.display = pausado ? 'block' : 'none';
+  if(encBtn) encBtn.style.display = _pAuto ? 'block' : 'none';   // v16.41 — "Encerrar" só na pausa automática das 4h
   box.dataset.osid=emCurso.id;
   box.style.display='flex';
 
@@ -14391,6 +14465,7 @@ async function osPausarAuto4h(id){
   const pausas=[...(os.pausas||[]), {inicio:new Date().toISOString(), auto4h:true}];
   try{
     await window.fsSetMerge('ordens', id, {pausas, pausaAtiva:true});
+    Object.assign(os,{pausas,pausaAtiva:true});
     if(typeof auditLog==='function') auditLog('os_pausada_auto_4h', `OS ${id}: pausa automática ao atingir 4h de trabalho contínuo.`);
     if(typeof osRenderLista==='function') osRenderLista();
     if(typeof osRenderMinhas==='function') osRenderMinhas();
@@ -19207,34 +19282,76 @@ async function locEnviar(pos){
   // Se ficar >300m da posição inicial durante 5 min seguidos, paramos o
   // cronómetro automaticamente (horaFimReal) e avisamos a gestão.
   // A OS passa a 'concluída' com a hora de saída; o relatório continua pendente.
+  // v16.43 — Afastou-se do local: 1.º PAUSA (ao fim de 5 min a >300 m); se não voltar em 1 HORA, fecha em definitivo.
+  //   Se voltar para <=300 m com a pausa automática ativa, retoma sozinha. O tempo longe do local não é cobrado.
   const LOC_LIMITE_DIST_M = 300;
-  const LOC_LIMITE_TEMPO_MS = 5*60*1000;
+  const LOC_LIMITE_TEMPO_MS = 5*60*1000;        // tempo afastado até pausar
+  const LOC_FECHO_APOS_PAUSA_MS = 60*60*1000;   // 1 hora em pausa afastado → fecha em definitivo
   if(osActiva && isFinite(osActiva.iniLat) && isFinite(osActiva.iniLng)
      && !osActiva.horaFimReal && !osActiva.encerramentoAutomatico
      && accuracy<=150){
     const distM = rotDistKm(osActiva.iniLat, osActiva.iniLng, latitude, longitude)*1000;
     if(!window._afastadoDesde) window._afastadoDesde={};
+    if(!window._distBusy) window._distBusy={};
+    const _ult=(osActiva.pausas||[])[(osActiva.pausas||[]).length-1];
+    const _pausaDist = !!(osActiva.pausaAtiva && _ult && _ult.autoDist && !_ult.fim);
     if(distM > LOC_LIMITE_DIST_M){
       if(!window._afastadoDesde[osActiva.id]) window._afastadoDesde[osActiva.id]=Date.now();
-      const decorrido = Date.now()-window._afastadoDesde[osActiva.id];
-      if(decorrido >= LOC_LIMITE_TEMPO_MS){
-        const horaFimAuto = new Date(window._afastadoDesde[osActiva.id]).toTimeString().slice(0,5);
-        delete window._afastadoDesde[osActiva.id];
-        window.fsSetMerge('ordens', osActiva.id, {
-          horaFimReal: horaFimAuto,
-          estado: 'concluida',
-          concluidoEm: new Date().toISOString(),
-          encerramentoAutomatico: true,
-          encerramentoAutomaticoEm: new Date().toISOString(),
-          encerramentoAutomaticoDistM: Math.round(distM),
-        }).then(()=>{
-          if(typeof auditLog==='function') auditLog('os_auto_encerrada',
-            `OS ${osActiva.id}: cronómetro parado automaticamente às ${horaFimAuto} — técnico afastou-se ${Math.round(distM)}m do local sem terminar o relatório.`);
-        }).catch(e2=>console.warn('[GPS] erro ao auto-encerrar OS:', e2.message));
-        toast('⏱ Cronómetro parado — não te esqueças do relatório!','⚠️');
+      const desde = window._afastadoDesde[osActiva.id];
+      const decorrido = Date.now()-desde;
+      if(!window._distBusy[osActiva.id]){
+        if(!osActiva.pausaAtiva){
+          if(decorrido >= LOC_LIMITE_TEMPO_MS){
+            // ── PAUSA automática (o tempo conta como parado desde o momento em que saiu) ──
+            window._distBusy[osActiva.id]=true;
+            const pausas=[...(osActiva.pausas||[]), {inicio:new Date(desde).toISOString(), autoDist:true, detetadoEm:new Date().toISOString(), distM:Math.round(distM)}];
+            window.fsSetMerge('ordens', osActiva.id, {pausas, pausaAtiva:true}).then(()=>{
+              Object.assign(osActiva,{pausas,pausaAtiva:true});
+              if(typeof auditLog==='function') auditLog('os_pausada_distancia', `OS ${osActiva.id}: pausada automaticamente — técnico afastou-se ${Math.round(distM)}m do local. Fecha em definitivo se não regressar em 1 hora.`);
+              try{ toast('⏸ OS em pausa — afastaste-te do local. Se não voltares em 1 hora, a OS fecha em definitivo.','⚠️',8000); }catch(_t){}
+              if(typeof osRenderMinhas==='function') osRenderMinhas();
+            }).catch(e2=>console.warn('[GPS] erro ao pausar OS:', e2.message)).finally(()=>{ window._distBusy[osActiva.id]=false; });
+          }
+        } else {
+          // ── Já em pausa e continua afastado: fecha 1 hora depois de a pausa ter sido detetada ──
+          const refMs = _pausaDist ? (new Date(_ult.detetadoEm||_ult.inicio).getTime()||desde) : desde;
+          if(Date.now()-refMs >= LOC_FECHO_APOS_PAUSA_MS){
+            window._distBusy[osActiva.id]=true;
+            const iniPausaMs = _ult && _ult.inicio ? new Date(_ult.inicio).getTime() : desde;
+            const fimMs = Math.max(iniPausaMs||0, desde);        // o trabalho conta até ao momento em que saiu
+            const fimISO = new Date(fimMs).toISOString();
+            const horaFimAuto = new Date(fimMs).toTimeString().slice(0,5);
+            const pausasF=(osActiva.pausas||[]).map(p=>(p&&!p.fim)?{...p,fim:fimISO}:p);
+            delete window._afastadoDesde[osActiva.id];
+            window.fsSetMerge('ordens', osActiva.id, {
+              horaFimReal: horaFimAuto,
+              estado: 'concluida',
+              pausas: pausasF, pausaAtiva:false,
+              concluidoEm: new Date().toISOString(),
+              encerramentoAutomatico: true,
+              encerramentoAutomaticoEm: new Date().toISOString(),
+              encerramentoAutomaticoDistM: Math.round(distM),
+              encerramentoAutomaticoMotivo: 'afastado_1h',
+            }).then(()=>{
+              if(typeof auditLog==='function') auditLog('os_auto_encerrada',
+                `OS ${osActiva.id}: fechada em definitivo — técnico esteve 1 hora afastado (${Math.round(distM)}m) do local, com a OS em pausa. Hora de saída ${horaFimAuto}.`);
+            }).catch(e2=>console.warn('[GPS] erro ao auto-encerrar OS:', e2.message)).finally(()=>{ window._distBusy[osActiva.id]=false; });
+            toast('⏱ OS fechada — estiveste 1 hora afastado do local. Não te esqueças do relatório!','⚠️');
+          }
+        }
       }
     } else {
       delete window._afastadoDesde[osActiva.id];
+      // Voltou ao local com a pausa automática ativa → retoma sozinha
+      if(_pausaDist && !window._distBusy[osActiva.id]){
+        window._distBusy[osActiva.id]=true;
+        const pausas=[...(osActiva.pausas||[])]; pausas[pausas.length-1]={...pausas[pausas.length-1], fim:new Date().toISOString()};
+        window.fsSetMerge('ordens', osActiva.id, {pausas, pausaAtiva:false}).then(()=>{
+          Object.assign(osActiva,{pausas,pausaAtiva:false});
+          try{ toast('▶️ De volta ao local — OS retomada.','▶️'); }catch(_t){}
+          if(typeof osRenderMinhas==='function') osRenderMinhas();
+        }).catch(e2=>console.warn('[GPS] erro ao retomar OS:', e2.message)).finally(()=>{ window._distBusy[osActiva.id]=false; });
+      }
     }
   }
 
@@ -20043,11 +20160,11 @@ function osAtualizarPrincipal(){
   if(!grp||!sel) return;
   if(checked.length<2){ grp.style.display='none'; sel.innerHTML=''; return; }
   const anterior=sel.value;
-  sel.innerHTML=checked.map(id=>{
+  sel.innerHTML='<option value="">— Escolher o técnico principal —</option>'+checked.map(id=>{
     const nome=(window.DB.users||[]).find(u=>u.id===id)?.name||id;
     return `<option value="${id}">${nome}</option>`;
   }).join('');
-  if(checked.includes(anterior)) sel.value=anterior;
+  if(checked.includes(anterior)) sel.value=anterior;      // v16.43 — sem escolha por defeito: tem de ser o utilizador a escolher
   grp.style.display='block';
 }
 
@@ -23387,7 +23504,7 @@ function rpRenderHomeCards(){
   // Contar por card (rpEstadoCard já filtra agendas não realizadas)
   let counts = {a_realizar:0, pronto:0, atrasado:0, enviado:0, atras_antigos:0, atras_pagamento:0, atras_tecnico:0};
   ordens.forEach(os=>{
-    if(isTec && !(os.tecnicos||[]).includes(window.currentUser?.id)) return;
+    if(isTec && osTecnicoPrincipal(os)!==window.currentUser?.id) return;
     const sub = rpSubAtraso(os);
     if(sub){ counts[sub] = (counts[sub]||0)+1; return; }   // atraso: antigos / pagamento / técnico
     const card = rpEstadoCard(os);
@@ -23401,7 +23518,7 @@ function rpRenderHomeCards(){
   // Ficam de fora: futuras, agendadas não vistas e canceladas.
   const _hojeSRT = rpHojeStr();
   counts.sem_rel_todos = (window.DB.ordens||[]).filter(os=>{
-    if(isTec && !(os.tecnicos||[]).includes(window.currentUser?.id)) return false;
+    if(isTec && osTecnicoPrincipal(os)!==window.currentUser?.id) return false;
     if(!rpTrabalhoFeitoEstado(os)) return false;
     if(os.data && os.data>_hojeSRT) return false;
     const _r = rels.find(x=>x.id===os.id);
@@ -23409,7 +23526,7 @@ function rpRenderHomeCards(){
   }).length;
 
   counts.submetido_tecnico = (window.DB.ordens||[]).filter(os=>{
-    if(isTec && !(os.tecnicos||[]).includes(window.currentUser?.id)) return false;
+    if(isTec && osTecnicoPrincipal(os)!==window.currentUser?.id) return false;
     if(!rpTrabalhoFeitoEstado(os)) return false;
     const _rST = rels.find(x=>x.id===os.id);
     return _rST && _rST.submetidoPeloTecnico && _rST.estado!=='enviado';
@@ -23510,13 +23627,8 @@ function rpRender(){
       }
       return rpEstadoCard(os)===filterEst;
     });
-  } else if(!filterEst){
-    // "Ver todos" — mostrar só o que está ativo: atrasados, a realizar e prontos
-    ordens = ordens.filter(os=>{
-      const card = rpEstadoCard(os);
-      return card==='atrasado'||card==='a_realizar'||card==='pronto';
-    });
   }
+  // v16.43 — sem filtro mostra TODOS os relatórios; a situação de cada um está na coluna ao lado
   if(q){
     ordens = ordens.filter(os=>{
       const cli=(window.DB.clientes||[]).find(x=>x.id===os.clienteId);
@@ -23622,7 +23734,7 @@ function rpRender(){
   // Apenas OS que o utilizador pode ver
   let visiveis = ordens.filter(os=>{
     const isSup = ['admin','gerente','comercial'].includes(window.currentUser?.role);
-    return isSup || (os.tecnicos||[]).includes(window.currentUser?.id);
+    return isSup || osTecnicoPrincipal(os)===window.currentUser?.id;
   });
   if(fTec) visiveis = visiveis.filter(os=>(os.tecnicos||[]).includes(fTec));
   if(fDe)  visiveis = visiveis.filter(os=> dataKey(os) && dataKey(os) >= fDe);
@@ -23872,7 +23984,7 @@ function rpNotificarTecnicoAtrasados(){
   const u = window.currentUser;
   if(!u || u.role !== 'tecnico') return;
 
-  const ordens = (window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(u.id)&&o.estado==='concluida');
+  const ordens = (window.DB.ordens||[]).filter(o=>osTecnicoPrincipal(o)===u.id&&o.estado==='concluida');
   const atrasadas = ordens.filter(o=>{
     const rel = (window.DB.relatorios_pesquisa||[]).find(x=>x.id===o.id);
     if(typeof relatorioFeito==='function' ? relatorioFeito(rel) : rel?.estado==='enviado') return false; // v15.72
@@ -27565,7 +27677,7 @@ function rpVerificarPrazosAtraso(){
   if(!window.currentUser) return;
   if(window.hgSemAvisosAtraso&&window.hgSemAvisosAtraso()) return;
   const _souTec=window.currentUser.role==='tecnico';
-  const concluidas=(window.DB.ordens||[]).filter(o=>o.estado==='concluida' && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) && (!_souTec || (o.tecnicos||[]).includes(window.currentUser.id)));
+  const concluidas=(window.DB.ordens||[]).filter(o=>o.estado==='concluida' && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) && (!_souTec || osTecnicoPrincipal(o)===window.currentUser.id));
   const atrasados=concluidas.filter(os=>{
     const est=rpEstadoRelatorio(os); if(est==='enviado') return false;
     const dias=rpDiasParaEnvio(os); return dias!==null && dias<0;
@@ -28479,7 +28591,6 @@ async function osConcluirComAssinaturas(){
     if(!_temLocalManif) _faltam.push('local onde o problema se manifesta (fração/divisão específica)');
     if(!_temLocaisPesq) _faltam.push('local(is) onde se fez a pesquisa (fração/divisão específica)');
     if(_estadoFecho==='definitivo' && !((_cps.conclusao&&_cps.conclusao.trim())||(_cps.trabalho&&_cps.trabalho.trim()))) _faltam.push('descrição do trabalho / conclusão (obrigatória num relatório definitivo)');
-    if(_nFotos < 4) _faltam.push('mínimo de 4 fotos do problema (tem '+_nFotos+')');
     if(_faltam.length){
       toast('⚠️ Não é possível fechar a OS. Falta: '+_faltam.join('; ')+'.', 7000);
       return;
@@ -28630,7 +28741,7 @@ function rpMostrarAlertaBV(){
 
   concluidas.forEach(os=>{
     // Técnico só vê as suas
-    if(isTec && !(os.tecnicos||[]).includes(window.currentUser.id)) return;
+    if(isTec && osTecnicoPrincipal(os)!==window.currentUser.id) return;
 
     const rel   = (window.DB.relatorios_pesquisa||[]).find(x=>x.id===os.id);
     const est   = rel?.estado||'pendente';
@@ -29072,23 +29183,6 @@ function agMapaBadges(locs){
 </div>
 
 <!-- ══ PÁGINA ORDENS DE COMPRA ══════════════════════════════ -->
-<div class="page" id="page-ordens-compra">
-  <div class="sh">
-    <div class="sh-title">🛒 Ordens de Compra</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      <select class="fs" id="oc-filtro-estado" onchange="ocAdminRender()" style="font-size:13px;width:180px;">
-        <option value="">Todos os estados</option>
-        <option value="pendente">⏳ Aguardar fatura</option>
-        <option value="fatura_recebida">📄 Fatura recebida</option>
-        <option value="concluida">✅ Concluída</option>
-      </select>
-      <select class="fs" id="oc-filtro-tec" onchange="ocAdminRender()" style="font-size:13px;width:160px;"><option value="">Todos os técnicos</option></select>
-      <button class="btn btn-primary btn-sm" onclick="ocAbrirNovaOrdem()" style="background:linear-gradient(135deg,#7c3aed,#a855f7);">+ Nova Ordem</button>
-      <button class="btn btn-sm" style="background:rgba(239,68,68,.1);color:#dc2626;border:1px solid rgba(239,68,68,.3);" onclick="ocApagarIntervalo()">🗑️ Apagar por período</button>
-    </div>
-  </div>
-</div>
-
 <!-- PÁGINA ALTERAÇÕES DE VALOR -->
 <div class="page" id="page-alteracoes-valor">
   <div class="sh">
@@ -38149,6 +38243,8 @@ window.abrirApresentacaoGrupo = function(){
   const ehTec = () => (window.currentUser&&window.currentUser.role)==='tecnico';
   const limpo = o => JSON.parse(JSON.stringify(o));
   const fechada = os => os && (os.estado==='concluida' || os.estado==='os_fechada');
+  // v16.41 — OS encerrada à força (botão do cronómetro) fica sem assinaturas: o técnico tem de as poder dar
+  const podeAssForcado = os => !!(os && os.encerramentoForcado && (!os.assinaturaTecnico || (!os.assinaturaCliente && !os.assinadoPorOutro)));
 
   const TIPOLOGIAS = ['Moradia','Apartamento','Condomínio Área Comum','Loja','Indústria','Escola','Piscina'];
   const ANOMALIAS  = ['Fuga de água','Fuga em piscina','Fuga em rede de incêndio','Infiltração','Entupimento','Rotura','Humidade','Outro'];
@@ -38278,7 +38374,7 @@ window.abrirApresentacaoGrupo = function(){
     {
       const _temAntigo=!!((c.divisoes||[]).length||(c.testes||[]).length||(c.metodologias||[]).length||(c.equipamentos||[]).length);
       let _pref='1'; try{ _pref=localStorage.getItem('hgOfcNovo')||'1'; }catch(e){}
-      S.novo = (c.formularioNovo!==undefined) ? !!c.formularioNovo : (_temAntigo ? false : _pref!=='0');
+      S.novo = true;   // v16.41 — o relatório novo é o único; já não há formulário antigo
     }
     S.obsAdmTocado=!!(c.obsAdmin||'').trim();
     S.manif=Array.isArray(c.locaisManifestacao)&&c.locaisManifestacao.length ? [...c.locaisManifestacao]
@@ -38347,8 +38443,8 @@ window.abrirApresentacaoGrupo = function(){
     const cli=(window.DB.clientes||[]).find(x=>x.id===os.clienteId)||{};
     const srv=(window.DB.servicos||[]).find(x=>x.id===os.servicoId)||{};
     const iniciado=!!os.horaIniReal, fech=fechada(os);
-    const sigLock=fech || !!os.concluidoEm;   // já foi fechada uma vez → assinaturas nunca mais se alteram
-    $('ofc-id').textContent=os.id+' · '+(fech?'Fechada':iniciado?'Em curso':'Agendada')+' · '+fmtDate(os.data)+' '+(os.horaIni||'')+' · v22';
+    const sigLock=(fech || !!os.concluidoEm) && !podeAssForcado(os);   // já foi fechada uma vez → assinaturas nunca mais se alteram (exceto OS encerrada à força sem assinaturas)
+    $('ofc-id').textContent=os.id+' · '+(fech?'Fechada':iniciado?'Em curso':'Agendada')+' · '+fmtDate(os.data)+' '+(os.horaIni||'')+' · v23';
     $('ofc-cli').textContent=cli.nome||os.clienteNomeSnapshot||'Cliente';
     const mp=(typeof _tecBuildMaps==='function')?_tecBuildMaps(cli):{morada:'',cpOk:false};
     const tecs=(os.tecnicos||[]).map(t=>(window.DB.users||[]).find(u=>u.id===t)?.name).filter(Boolean);
@@ -38403,7 +38499,7 @@ window.abrirApresentacaoGrupo = function(){
     h+='</div>';
 
     // seletor de formulário (atual / novo)
-    const _selForm='<div class="ofc-chips" style="margin:0 0 12px;"><button type="button" class="ofc-chip'+(S.novo?'':' on')+'" onclick="ofcForm(0)">Formulário atual</button><button type="button" class="ofc-chip'+(S.novo?' on':'')+'" onclick="ofcForm(1)">Formulário novo</button></div>';
+    const _selForm='';   // v16.41 — sem escolha de formulário
     const _plantaChips='<div class="ofc-lbl">Teve acesso à planta da tubulação? *</div><div class="ofc-chips" id="ofc-g-planta">'
       +[['sim','Sim'],['nao','Não']].map(([v,l])=>'<button type="button" class="ofc-chip'+(S.planta===v?' on':'')+'" onclick="ofcPlanta(\''+v+'\')">'+l+'</button>').join('')+'</div>'
       +'<div id="ofc-planta-obs" class="ofc-hint" style="display:'+(S.planta==='sim'?'block':'none')+';margin-top:8px;background:#eff6ff;border-radius:10px;padding:10px 12px;color:#1e3a5f;">📐 '+esc(PLANTA_OBS)+'</div>';
@@ -39116,7 +39212,7 @@ window.abrirApresentacaoGrupo = function(){
     ta.value=S._antes[chave]; S.c[cf.campo]=S._antes[chave]; S._ult[chave]=S._antes[chave]; sujo();
     const u=$(cf.undo); if(u) u.style.display='none';
   };
-  window.ofcForm = function(n){ S.novo=!!n; try{ localStorage.setItem('hgOfcNovo',n?'1':'0'); }catch(e){} sujo(); render(); };
+  window.ofcForm = function(n){ /* v16.41 — formulário antigo removido */ };
   window.ofcPlanta = function(v){ S.planta=v; S.sigMudou=true; $('ofc-g-planta').querySelectorAll('.ofc-chip').forEach((b,i)=>b.classList.toggle('on',(i===0)===(v==='sim')));
     const o=$('ofc-planta-obs'); if(o) o.style.display=v==='sim'?'block':'none'; sujo(); };
   window.ofcAssOutro = function(on){ S.assOutro=on; S.sigMudou=true; $('ofc-ass-outro').style.display=on?'grid':'none'; atualizarFaltas(); guardarAssinaturas(); };
@@ -39124,7 +39220,7 @@ window.abrirApresentacaoGrupo = function(){
   // As assinaturas gravam-se na OS logo que são feitas — sair e voltar não as perde.
   let _sigT=null;
   function guardarAssinaturas(){
-    const os=getOS(); if(!os || fechada(os) || os.concluidoEm) return;
+    const os=getOS(); if(!os || ((fechada(os) || os.concluidoEm) && !podeAssForcado(os))) return;
     clearTimeout(_sigT);
     _sigT=setTimeout(async()=>{
       const patch={assinaturaTecnico:S.sigTec||'', assinaturaCliente:S.sigCli||'',
@@ -39180,10 +39276,7 @@ window.abrirApresentacaoGrupo = function(){
       if(!(c.equipamentos||[]).length) f.push('equipamentos utilizados');
       if(!(c.conclusao||'').trim()) f.push('conclusão');
       if(!(c.sugestao||'').trim()) f.push('sugestão de reparo');
-      if(S.fotos.length<4) f.push('fotos ('+S.fotos.length+' de 4)');
-      absorverCamposFoto();
-      if(S.fotos.some(x=>!(x.legenda||'').trim())) f.push('local em todas as fotos');
-      if(S.fotos.some(x=>!(x.descricao||'').trim())) f.push('descrição em todas as fotos');
+      absorverCamposFoto();   // v16.41 — fotos já não são obrigatórias para fechar
       const naoFat2=(typeof osServicoNaoFaturavel==='function')&&osServicoNaoFaturavel(os);
       if(!naoFat2 && !S.pag) f.push('forma de pagamento');
       if(!S.sigTec) f.push('assinatura do técnico');
@@ -39196,9 +39289,7 @@ window.abrirApresentacaoGrupo = function(){
     if(!S.manif.some(x=>(x||'').replace(/—\s*$/,'').trim())) f.push('onde aparece o problema');
     if(!(c.divisoes||[]).length) f.push('fração inspecionada (locais)');
     (c.divisoes||[]).forEach(z=>{ if(!S.testes.some(t=>t.zona===z && (t.nome||'').trim() && t.status)) f.push('teste com resultado em "'+z+'"'); });
-    if(S.fotos.length<4) f.push('fotos ('+S.fotos.length+' de 4)');
     absorverCamposFoto();
-    if(S.fotos.some(x=>!(x.legenda||'').trim())) f.push('local em todas as fotos');
     if(!(c.metodologias||[]).length) f.push('metodologias utilizadas');
     if(!(c.equipamentos||[]).length) f.push('equipamentos utilizados');
     const naoFat=(typeof osServicoNaoFaturavel==='function')&&osServicoNaoFaturavel(os);
@@ -39369,10 +39460,16 @@ window.abrirApresentacaoGrupo = function(){
     ofcSair();
   };
 
+  // v16.41 — se algo falhar a meio do fecho, o botão volta ao normal e o técnico vê o erro
+  { const _fecharOrig=window.ofcFechar;
+    window.ofcFechar = async function(){
+      try{ return await _fecharOrig.apply(this, arguments); }
+      catch(e){ console.error('ofcFechar falhou:', e); const b=$('ofc-btn-main'); if(b){ b.disabled=false; b.textContent='✅ Fechar OS'; } T('❌ Não foi possível fechar: '+((e&&e.message)||'erro')+'. Tenta outra vez.','❌'); }
+    }; }
+
   // ── Guardar alterações numa OS já fechada ────────────────────
   window.ofcGuardarEdicao = async function(){
     const os=getOS(); if(!os) return;
-    if(S.fotos.some(x=>!(x.legenda||'').trim())){ T('Falta o local em alguma foto.','📍'); return; }
     const btn=$('ofc-btn-main'); const txt=btn?btn.textContent:'';
     if(btn){ btn.disabled=true; btn.textContent='⏳ A guardar…'; }
     try{
@@ -39381,7 +39478,13 @@ window.abrirApresentacaoGrupo = function(){
       const rel=await guardarRel({relatorioEstado:'preliminar', aguardaValidacao:true, ...(ant.estado==='enviado'?{alteradoPeloTecnicoAposEnvio:true, alteradoEm:new Date().toISOString()}:{})});
       await pedirValidacao(os, 'edicao');
       const patch={};
-      // Assinaturas da OS fechada mantêm-se sempre — nunca são regravadas aqui.
+      // Assinaturas da OS fechada mantêm-se sempre — nunca são regravadas aqui (exceto OS encerrada à força sem assinaturas).
+      if(podeAssForcado(os)){
+        if(!S.sigTec){ T('Falta a assinatura do técnico.','✍️'); if(btn){ btn.disabled=false; btn.textContent=txt; } return; }
+        if(!S.assOutro && !S.sigCli){ T('Falta a assinatura do cliente (ou marca que assina outra pessoa).','✍️'); if(btn){ btn.disabled=false; btn.textContent=txt; } return; }
+        if(S.assOutro && !(S.assNome||'').trim()){ T('Falta o nome de quem assina.','✍️'); if(btn){ btn.disabled=false; btn.textContent=txt; } return; }
+        Object.assign(patch,{assinaturaTecnico:S.sigTec, assinaturaCliente:S.sigCli||'', assinadoPorOutro:!!S.assOutro, assinanteNome:S.assOutro?(S.assNome||'').trim():'', assinanteNif:S.assOutro?(S.assNif||'').trim():''});
+      }
       if(S.sigMudou){ patch.plantaFornecida=S.planta==='sim'; patch.plantaObs=S.planta==='sim'?PLANTA_OBS:''; }
       let novoPag=null;
       if(S.pagMudou && (S.pag||'')!==((os.pagamento&&os.pagamento.metodo)||'') || (S.pagMudou && S.pagRef!==((os.pagamento&&os.pagamento.ref)||''))){
@@ -39485,6 +39588,9 @@ window.abrirApresentacaoGrupo = function(){
   'use strict';
   const GEST=['admin','gerente','supervisor'];
   const ehGestao=()=>GEST.includes(window.currentUser&&window.currentUser.role);
+  // v16.43 — alertas (pílula, aviso no ecrã, notificação) com o nº da OS só para o Aldo e o Ronaldo
+  // (o técnico responsável é avisado no seu próprio ecrã). A lista fica visível a todos os administradores.
+  const recebeAlerta=()=>{ const em=String((window.currentUser&&window.currentUser.email)||'').toLowerCase(); return em===String(window.HG_OS_ALDO_EMAIL||'aldolevi@gmail.com').toLowerCase() || /rvfialho/.test(em); };
   const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   const relDe=id=>(window.DB.relatorios_pesquisa||[]).find(x=>x.id===id);
   const precisaValidar=id=>{ const r=relDe(id); return !!(r && r.relatorioEstado==='preliminar'); };
@@ -39495,7 +39601,7 @@ window.abrirApresentacaoGrupo = function(){
 
   function atualizar(){
     const pill=document.getElementById('val-pill'); if(!pill) return;
-    if(!ehGestao()){ pill.style.display='none'; return; }
+    if(!ehGestao() || !recebeAlerta()){ pill.style.display='none'; return; }
     const p=pendentes();
     const gps=0;
     pill.style.display=(p.length||gps)?'block':'none';
@@ -39514,12 +39620,14 @@ window.abrirApresentacaoGrupo = function(){
     if(document.getElementById('val-painel').classList.contains('on')) desenhar();
   }
 
-  function desenhar(){
-    const p=pendentes(), el=document.getElementById('val-lista');
-    el.innerHTML='<div style="display:flex;align-items:center;margin-bottom:12px;"><strong style="font-size:17px;color:#0f2447;">Relatórios a validar</strong>'
-      +'<button onclick="document.getElementById(\'val-painel\').classList.remove(\'on\')" style="margin-left:auto;border:0;background:#f1f5f9;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;">✕</button></div>'
-      +'<div style="font-size:13px;color:#64748b;margin-bottom:12px;">Fechados pelos técnicos como preliminares. Só depois de validados podem ser enviados ao cliente.</div>'
-      +(p.length?p.map(m=>'<div class="vp-item"><div style="font-weight:800;color:#0f2447;">'+esc(m.osId)+' · '+esc(m.clienteNome||'—')+'</div>'
+  // v16.42 — pesquisa por nº da OS, cliente ou técnico no painel "Relatórios a validar"
+  function itensHtml(){
+    const p=pendentes();
+    const q=String(window._valBusca||'').trim().toLowerCase();
+    const lista=q?p.filter(m=>((m.osId||'')+' '+(m.clienteNome||'')+' '+(m.tecnicoNome||'')).toLowerCase().includes(q)):p;
+    if(q && !lista.length) return '<div style="text-align:center;padding:24px;color:#64748b;font-weight:700;">Nenhum relatório a validar com "'+esc(q)+'"</div>';
+    return '<div style="font-size:12.5px;color:#64748b;margin:0 0 8px;">'+(q?(lista.length+' de '+p.length+' relatório(s)'):(p.length+' relatório(s) a validar'))+'</div>'+
+            (lista.length?lista.map(m=>'<div class="vp-item"><div style="font-weight:800;color:#0f2447;">'+esc(m.osId)+' · '+esc(m.clienteNome||'—')+'</div>'
         +'<div style="font-size:12.5px;color:#64748b;margin-top:3px;">'+esc(m.tecnicoNome||'')+' · '+(m.motivo==='edicao'?'corrigido pelo técnico':'OS fechada')+' · '+new Date(m.criadoEm).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</div>'
         +(()=>{ const r=relDe(m.osId), o=((r&&r.campos&&r.campos.obsAdmin)||m.obsAdmin||'').trim(); return o?'<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:9px 11px;margin-top:8px;font-size:13.5px;color:#78350f;white-space:pre-wrap;"><strong>📌 Observação do técnico</strong>\n'+esc(o)+'</div>':''; })()
         +'<div class="vp-acts"><button onclick="valVer(\''+esc(m.osId)+'\')">👁 Ver</button>'
@@ -39527,6 +39635,17 @@ window.abrirApresentacaoGrupo = function(){
         +'<button onclick="valRever(\''+esc(m.osId)+'\')">✏️ Rever</button>'
         +'<button class="ok" onclick="valValidar(\''+esc(m.osId)+'\')">✅ Validar</button></div></div>').join('')
         :'<div style="text-align:center;padding:24px;color:#16a34a;font-weight:700;">Tudo validado ✅</div>');
+  }
+  window.valFiltrar=function(v){ window._valBusca=v||''; const el=document.getElementById('val-itens'); if(el) el.innerHTML=itensHtml(); };
+  function desenhar(){
+    const el=document.getElementById('val-lista');
+    const _it=document.getElementById('val-itens');
+    if(_it && document.getElementById('val-busca')){ _it.innerHTML=itensHtml(); return; }   // não perde o foco da pesquisa
+    el.innerHTML='<div style="display:flex;align-items:center;margin-bottom:12px;"><strong style="font-size:17px;color:#0f2447;">Relatórios a validar</strong>'
+      +'<button onclick="document.getElementById(\'val-painel\').classList.remove(\'on\')" style="margin-left:auto;border:0;background:#f1f5f9;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;">✕</button></div>'
+      +'<div style="font-size:13px;color:#64748b;margin-bottom:10px;">Fechados pelos técnicos como preliminares. Só depois de validados podem ser enviados ao cliente.</div>'
+      +'<input id="val-busca" type="search" inputmode="search" autocomplete="off" placeholder="🔍 Pesquisar nº da OS, cliente ou técnico" value="'+esc(window._valBusca||'')+'" oninput="valFiltrar(this.value)" style="width:100%;font-size:16px;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;margin-bottom:12px;box-sizing:border-box;">'
+      +'<div id="val-itens">'+itensHtml()+'</div>';
   }
   window.valAbrirPainel=function(){ try{ if('Notification' in window && Notification.permission==='default') Notification.requestPermission(); }catch(e){} desenhar(); document.getElementById('val-painel').classList.add('on'); };
   window.valVer=function(id){ document.getElementById('val-painel').classList.remove('on'); if(typeof rpVerRelatorio==='function') rpVerRelatorio(id); };
@@ -40101,5 +40220,29 @@ window.abrirApresentacaoGrupo = function(){
 })();
 </script>
 
+
+<script>
+// v16.43 — funções que estavam em falta (auditoria): Relatório PDF das Administradoras e confirmação de eliminação
+(function(){
+  'use strict';
+  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  if(typeof window.pedirAutorizacaoEliminar!=='function'){
+    window.pedirAutorizacaoEliminar=async function(tipo,id,desc,fn){
+      if(!window.currentUser || window.currentUser.role!=='admin'){ try{ toast('Só um administrador pode eliminar em definitivo.','🔒'); }catch(e){} return; }
+      if(!confirm('Eliminar em definitivo?\n\n'+(desc||id)+'\n\nEsta ação não pode ser desfeita.')) return;
+      await fn();
+    };
+  }
+  window.admRelatorio=function(){
+    const l=(window.DB.administradoras||[]).slice().sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt'));
+    if(!l.length){ try{ toast('Sem administradoras para listar.','ℹ️'); }catch(e){} return; }
+    const w=window.open('','_blank'); if(!w){ try{ toast('Permita pop-ups para gerar o PDF.','⚠️'); }catch(e){} return; }
+    w.document.write('<html><head><meta charset="utf-8"><title>Administradoras</title><style>body{font-family:Arial,sans-serif;padding:18px;color:#1e293b}h2{margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border-bottom:1px solid #cbd5e1;padding:6px;text-align:left}@page{size:A4;margin:10mm}</style></head><body><h2>Administradoras ('+l.length+')</h2><table><thead><tr><th>Nome</th><th>NIF</th><th>Email</th><th>Telefone</th></tr></thead><tbody>'
+      +l.map(a=>'<tr><td>'+esc(a.nome)+'</td><td>'+esc(a.nif||'')+'</td><td>'+esc(a.email||'')+'</td><td>'+esc(a.tel||a.telefone||'')+'</td></tr>').join('')
+      +'</tbody></table><scr'+'ipt>setTimeout(function(){window.print()},300)</scr'+'ipt></body></html>');
+    w.document.close();
+  };
+})();
+</script>
 </body>
 </html>

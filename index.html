@@ -2,6 +2,7 @@
 <html lang="pt">
 <head>
 <script>
+// v16.48 — Comissão: deteção (fuga/infiltração) sempre 5%, mesmo com valor fixo.
 // v16.47 — Comissão: 2% só em recuperação de tubagem (CIPP/epóxi/reabilitação) e impermeabilização; deteção de infiltração e restantes serviços passam a 5% (+10% sábado na deteção).
 // v16.38 — Relatório do formulário novo: layout 'Peritagem Não Destrutiva' (cabeçalho azul, secções numeradas, testes por zona 🔴🟢⚪, fotos com local/descrição, termos no fim).
 // v16.33 — OS incompletas/com falha só para o técnico responsável (anteriores a 01/10/2026 só o Aldo Levi); comissão: OS aberta + relatório disponibilizado até 2 dias, reabilitação (CIPP/epóxi/outra) incluída; agenda com scroll; clientes duplicados editáveis; valor de adjudicação na reabilitação (+ valor a receber e Santander/Montepio no fecho); Contas a Pagar e Despesas unificadas (tipo, natureza, salário de funcionário).
@@ -1500,7 +1501,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     </div>
     <div class="sync-badge" style="margin:16px auto 0;width:fit-content;">🟢 Dados sincronizados em tempo real</div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid #eef2f6;font-size:9px;color:#cbd5e1;text-align:center;line-height:1.7;">
-      HidroGest v16.47<br>
+      HidroGest v16.48<br>
       © 2025 Valentim Fialho Unip. Lda<br>
       NIF 517 551 543
     </div>
@@ -1525,7 +1526,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     <div class="user-pill" id="user-pill"></div>
     <button class="logout-btn" onclick="logout()">🚪 Terminar Sessão</button>
     <div style="padding:6px 0 0;font-size:9px;color:#94a3b8;line-height:1.6;text-align:center;">
-      HidroGest v16.47<br>
+      HidroGest v16.48<br>
       © 2025 Valentim Fialho Unip. Lda · NIF 517 551 543
     </div>
   </div>
@@ -7095,8 +7096,10 @@ const _commNorm=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLower
 function hgServicoTaxaReduzida(o){
   const srv=((window.DB&&window.DB.servicos)||[]).find(s=>s.id===(o&&o.servicoId))||{};
   const n=_commNorm(srv.nome||(o&&o.servicoNome)||'');
-  return /impermeabiliz/.test(n) || /recupera\w*\s+(de\s+)?tubag/.test(n) || /\bcipp\b/.test(n) || /epoxi|reabilit/.test(n)
-    || (typeof osServicoValorFixo==='function' && osServicoValorFixo(o));
+  const reduzido=/impermeabiliz/.test(n) || /recupera\w*\s+(de\s+)?tubag/.test(n) || /\bcipp\b/.test(n) || /epoxi|reabilit/.test(n);
+  if(reduzido) return true;
+  if(/detec|infiltra|fuga/.test(n)) return false;   // v16.47 — deteção (fuga/infiltração) é sempre 5%, mesmo que a OS seja de valor fixo
+  return !!(typeof osServicoValorFixo==='function' && osServicoValorFixo(o));
 }
 // Deteção de fuga
 function hgServicoDeteccao(o){

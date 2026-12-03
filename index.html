@@ -1501,7 +1501,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     </div>
     <div class="sync-badge" style="margin:16px auto 0;width:fit-content;">🟢 Dados sincronizados em tempo real</div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid #eef2f6;font-size:9px;color:#cbd5e1;text-align:center;line-height:1.7;">
-      HidroGest v16.48<br>
+      HidroGest v16.51<br>
       © 2025 Valentim Fialho Unip. Lda<br>
       NIF 517 551 543
     </div>
@@ -1526,7 +1526,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     <div class="user-pill" id="user-pill"></div>
     <button class="logout-btn" onclick="logout()">🚪 Terminar Sessão</button>
     <div style="padding:6px 0 0;font-size:9px;color:#94a3b8;line-height:1.6;text-align:center;">
-      HidroGest v16.48<br>
+      HidroGest v16.51<br>
       © 2025 Valentim Fialho Unip. Lda · NIF 517 551 543
     </div>
   </div>
@@ -7199,11 +7199,14 @@ function _fechoTodasOS(){
   return out;
 }
 // OS do mês que NÃO entram na comissão, com o motivo (para perceber porque falta alguma)
-function hgComissaoExcluidas(mes){
+function hgComissaoExcluidas(mes,opts){
+  opts=opts||{};
   const num=v=>{const n=parseFloat(String(v==null?0:v).replace(',','.'));return isNaN(n)?0:n;};
   const out=[];
   (window.DB.ordens||[]).forEach(o=>{
-    if(String(o.data||'').slice(0,7)!==mes) return;
+    const _d=String(o.data||'').slice(0,10);
+    if(opts.de||opts.ate){ if((opts.de&&_d<opts.de)||(opts.ate&&_d>opts.ate)) return; }
+    else if(_d.slice(0,7)!==mes) return;
     if(o.estado==='cancelada'||o.estado==='perdida'||o.estado==='rascunho') return;
     let motivo='';
     if(o.estado!=='concluida' && o.estado!=='os_fechada') motivo='Ainda não concluída (estado: '+(o.estado||'—').replace('_',' ')+')';
@@ -7220,7 +7223,10 @@ function hgComissaoExcluidas(mes){
     }
     if(!motivo) return;
     const cli=o.clienteNomeSnapshot||o.clienteNome||((window.DB.clientes||[]).find(c=>c.id===o.clienteId)||{}).nome||'';
-    out.push({id:o.id,data:String(o.data||'').slice(0,10),cliente:cli,motivo});
+    const _rc2=(window.DB.recibos||[]).find(r=>r.osId===o.id);
+    let owner='__sem__'; try{ owner=window.hgTecReceita(o,(_rc2&&_rc2.techId)||'__sem__')||'__sem__'; }catch(_e){}
+    const srvN=(((window.DB.servicos||[]).find(x=>x.id===o.servicoId))||{}).nome||o.servicoNome||'';
+    out.push({id:o.id,data:_d,cliente:cli,motivo,owner,servico:srvN});
   });
   return out.sort((a,b)=>a.data<b.data?-1:1);
 }
@@ -7348,7 +7354,7 @@ function hgFechoHtml(periodo, paraImprimir){
     ${cs.length?cs.map(({t,c})=>`<div class="comm-card" style="margin-bottom:14px;">
       <div class="comm-header"><div style="font-weight:700;font-size:15px;">${_commEsc(t.name)}</div>
         <div style="margin-left:auto;"><span class="badge badge-green">💎 €${fmt(c.total)}</span></div></div>
-      ${_commTabelaOS(c)}</div>`).join(''):'<div class="empty">Sem trabalhos concluídos neste período.</div>'}`;
+      ${_commTabelaOS(c)}</div>`).join(''):'<div class="empty">Sem trabalhos concluídos neste período.</div>'}`+(paraImprimir?hgExcluidasPorOperadorHtml(periodo,true):'');
 }
 function hgFechoImprimir(periodo){
   const css='body{font-family:Arial,sans-serif;padding:18px;color:#1e293b}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #cbd5e1}.comm-card{border:none!important}@page{size:A4;margin:10mm}';
@@ -7380,14 +7386,27 @@ function _commResumoHtml(){
     <tbody>${linhas}</tbody>
     <tfoot><tr><td style="padding:6px 8px;font-weight:800;">Ano</td>${tecs.map(t=>`<td style="padding:6px 8px;text-align:right;font-weight:800;">€${fmt(totCol[t.id]||0)}</td>`).join('')}<td style="padding:6px 8px;text-align:right;font-weight:800;color:var(--green);">€${fmt(totAll)}</td></tr></tfoot></table></div></div>`;
 }
-function _commExcluidasHtml(){
-  if(window._commDe||window._commAte) return '';
-  const ex=hgComissaoExcluidas(_commPeriodo); if(!ex.length) return '';
-  const td='padding:4px 6px;border-bottom:1px solid #f1f5f9;';
+// v16.49 — OS que não entraram na comissão, separadas por operador (ecrã e impressão)
+function hgExcluidasPorOperadorHtml(periodo, paraImprimir){
+  const opts={de:window._commDe||'', ate:window._commAte||''};
+  const fTec=window._commTec||'';
+  let ex=hgComissaoExcluidas(periodo,opts);
+  if(fTec) ex=ex.filter(e=>e.owner===fTec);
+  if(!ex.length) return '';
+  const users=window.DB.users||[];
+  const nomeDe=id=>id==='__sem__'?'Sem operador atribuído':(((users.find(u=>u.id===id)||{}).name)||id);
+  const grupos={}; ex.forEach(e=>{ (grupos[e.owner]=grupos[e.owner]||[]).push(e); });
+  const ids=Object.keys(grupos).sort((a,b)=>nomeDe(a).localeCompare(nomeDe(b),'pt'));
+  const td='padding:4px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top;';
+  const corpo=ids.map(id=>`<div style="margin-top:10px;page-break-inside:avoid;">
+      <div style="font-weight:800;font-size:13px;margin-bottom:3px;">${_commEsc(nomeDe(id))} <span style="font-weight:600;color:#92400e;">(${grupos[id].length} OS)</span></div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="text-align:left;color:#64748b;"><th style="${td}">OS</th><th style="${td}">Data</th><th style="${td}">Cliente</th><th style="${td}">Serviço</th><th style="${td}">Motivo</th></tr></thead>
+      <tbody>${grupos[id].map(e=>`<tr><td style="${td}">${_commEsc(e.id)}</td><td style="${td}">${e.data.split('-').reverse().join('/')}</td><td style="${td}">${_commEsc(e.cliente)}</td><td style="${td}">${_commEsc(e.servico||'—')}</td><td style="${td}color:#92400e;">${_commEsc(e.motivo)}</td></tr>`).join('')}</tbody></table></div>`).join('');
+  if(paraImprimir) return `<div style="margin-top:22px;border-top:2px solid #cbd5e1;padding-top:10px;"><div style="font-size:14px;font-weight:800;">⚠️ OS que não entraram na comissão (${ex.length}) — por operador</div>${corpo}</div>`;
   return `<details style="margin-top:6px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px;font-size:12px;">
-    <summary style="cursor:pointer;font-weight:700;">⚠️ ${ex.length} OS deste mês não entram na comissão — ver motivo</summary>
-    <table style="width:100%;border-collapse:collapse;margin-top:6px;"><tbody>${ex.map(e=>`<tr><td style="${td}">${e.id}</td><td style="${td}">${e.data.split('-').reverse().join('/')}</td><td style="${td}">${_commEsc(e.cliente)}</td><td style="${td}color:#92400e;">${_commEsc(e.motivo)}</td></tr>`).join('')}</tbody></table></details>`;
+    <summary style="cursor:pointer;font-weight:700;">⚠️ ${ex.length} OS não entram na comissão — por operador, com motivo</summary>${corpo}</details>`;
 }
+function _commExcluidasHtml(){ return hgExcluidasPorOperadorHtml(_commPeriodo,false); }
 function renderComissoes(){
   const container = document.getElementById('comm-list');
   if(!container) return;
@@ -16312,7 +16331,7 @@ function tecAbrirRetorno(osId){
       <strong>Cliente:</strong> ${cli.nome||'—'}<br>
       <strong>Serviço:</strong> ${srv.nome||'—'}<br>
       <strong>OS origem:</strong> ${osId}
-    </div>`;
+    </div>${typeof hgRetornosInfoHtml==='function'?hgRetornosInfoHtml(osId):''}`;
 
   // Data padrão: amanhã
   const amanha = new Date(); amanha.setDate(amanha.getDate()+1);
@@ -23081,15 +23100,19 @@ window._rpVerOsId  = null;
 /* v16.04 removido: rpAttachListener */
 
 // Guardar relatório no Firestore
+// v16.50 — "Rastreador químico" = corante/traçador UV/rastreador químico. NÃO inclui gás traçador (Seba), electro-acústico, etc.
+function hgEhRastreadorQuimico(txt){
+  let t=String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  t=t.replace(/gas\s+tracador|tracador\s+de\s+gas|tracer\s+gas|gas\s+tracer|detector\s+de\s+gas[^,;.\n]*|seba[^,;.\n]*/g,' ');
+  return /rastreador|corante|fluoresc|tracador|lampada\s+uv|\buv\b/.test(t);
+}
+window.hgEhRastreadorQuimico=hgEhRastreadorQuimico;
 function rpTemRastreadorQuimico(osId){
   const rel = (window.DB.relatorios_pesquisa||[]).find(x=>x.id===osId);
   if(!rel) return false;
   const mets = rel.campos?.metodologias||[];
   const equips = rel.campos?.equipamentos||[];
-  const textos = [rel.campos?.trabalho||'', rel.campos?.conclusao||'', rel.campos?.reclamacao||''].join(' ').toLowerCase();
-  return mets.some(m=>{const ml=m.toLowerCase(); return ml.includes('traçador')||ml.includes('tracador')||ml.includes('corante')||ml.includes('uv')||ml.includes('rastreador')||ml.includes('alagamento');})
-    || equips.some(e=>{const el=e.toLowerCase(); return el.includes('uv')||el.includes('rastreador')||el.includes('corante');})
-    || textos.includes('rastreador') || textos.includes('corante') || textos.includes('traçador') || textos.includes('alagamento');
+  return mets.some(hgEhRastreadorQuimico) || equips.some(hgEhRastreadorQuimico);
 }
 
 function agendarRetornoRastreador(osId){
@@ -24581,7 +24604,7 @@ function rpAbrirFormulario(osId, preserveTemp){
         style="font-size:13px;">${c.sugestao||''}</textarea>
     </div>
 
-    ${[...metsGuardadas].some(m=>/rastreador|tra[çc]ador|corante|uv|alagamento/i.test(m)) ? `
+    ${[...metsGuardadas].some(m=>hgEhRastreadorQuimico(m)) ? `
     <div style="margin-top:16px;background:#faf5ff;border:2px solid #7c3aed;border-radius:10px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>
         <div style="font-size:13px;font-weight:700;color:#6d28d9;">🔬 Rastreador Químico / Traçador UV detectado</div>
@@ -39663,13 +39686,45 @@ window.abrirApresentacaoGrupo = function(){
     if(document.getElementById('val-painel').classList.contains('on')) desenhar();
   }
 
+  // v16.50 — filtro por técnico + impressão do relatório "Relatórios a validar"
+  function filtrados(){
+    const p=pendentes();
+    const q=String(window._valBusca||'').trim().toLowerCase();
+    const tecF=String(window._valTec||'');
+    let l=tecF?p.filter(m=>(m.tecnicoNome||'')===tecF):p;
+    if(q) l=l.filter(m=>((m.osId||'')+' '+(m.clienteNome||'')+' '+(m.tecnicoNome||'')).toLowerCase().includes(q));
+    return l;
+  }
+  function tecOpcoesHtml(){
+    const p=pendentes(); const cont={};
+    p.forEach(m=>{ const n=m.tecnicoNome||'(sem técnico)'; cont[n]=(cont[n]||0)+1; });
+    const sel=String(window._valTec||'');
+    return '<option value="">Todos os técnicos ('+p.length+')</option>'+Object.keys(cont).sort((a,b)=>a.localeCompare(b,'pt')).map(n=>'<option value="'+esc(n)+'"'+(n===sel?' selected':'')+'>'+esc(n)+' ('+cont[n]+')</option>').join('');
+  }
+  window.valFiltrarTec=function(v){ window._valTec=v||''; const el=document.getElementById('val-itens'); if(el) el.innerHTML=itensHtml(); };
+  window.valImprimir=function(){
+    const l=filtrados();
+    if(!l.length){ try{ toast('Nenhum relatório a validar para imprimir','⚠️'); }catch(e){} return; }
+    const tecF=String(window._valTec||'');
+    const grupos={}; l.forEach(m=>{ const n=m.tecnicoNome||'(sem técnico)'; (grupos[n]=grupos[n]||[]).push(m); });
+    const fmt=d=>{ try{ return new Date(d).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } };
+    const corpo=Object.keys(grupos).sort((a,b)=>a.localeCompare(b,'pt')).map(n=>{
+      const linhas=grupos[n].map(m=>{ const r=relDe(m.osId); const o=((r&&r.campos&&r.campos.obsAdmin)||m.obsAdmin||'').trim();
+        return '<tr><td><b>'+esc(m.osId)+'</b></td><td>'+esc(m.clienteNome||'—')+'</td><td>'+(m.motivo==='edicao'?'Corrigido pelo técnico':'OS fechada')+'</td><td>'+esc(fmt(m.criadoEm))+'</td><td>'+esc(o)+'</td><td style="width:70px;"></td></tr>'; }).join('');
+      return '<h3>'+esc(n)+' <span class="n">('+grupos[n].length+')</span></h3><table><thead><tr><th>OS</th><th>Cliente</th><th>Origem</th><th>Pedido em</th><th>Observação do técnico</th><th>Validado</th></tr></thead><tbody>'+linhas+'</tbody></table>';
+    }).join('');
+    const html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Relatórios a validar</title><style>@page{size:A4;margin:14mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;font-size:12px;}h1{font-size:18px;margin:0 0 2px;}h3{font-size:13px;margin:16px 0 4px;color:#0f2447;}h3 .n{color:#c2410c;font-weight:600;}.sub{color:#64748b;margin-bottom:6px;}table{width:100%;border-collapse:collapse;page-break-inside:auto;}tr{page-break-inside:avoid;}th{background:#f1f5f9;text-align:left;padding:5px 6px;border:1px solid #cbd5e1;font-size:11px;}td{padding:5px 6px;border:1px solid #e2e8f0;vertical-align:top;}</style></head><body><h1>Relatórios a validar</h1><div class="sub">'+(tecF?'Técnico: <b>'+esc(tecF)+'</b> · ':'Todos os técnicos · ')+l.length+' relatório(s) · Impresso em '+esc(fmt(new Date()))+'</div>'+corpo+'</body></html>';
+    if(typeof hgImprimirHTML==='function') hgImprimirHTML(html); else { const w=window.open('','_blank'); if(w){ w.document.write(html); w.document.close(); w.print(); } }
+  };
+
   // v16.42 — pesquisa por nº da OS, cliente ou técnico no painel "Relatórios a validar"
   function itensHtml(){
     const p=pendentes();
     const q=String(window._valBusca||'').trim().toLowerCase();
-    const lista=q?p.filter(m=>((m.osId||'')+' '+(m.clienteNome||'')+' '+(m.tecnicoNome||'')).toLowerCase().includes(q)):p;
-    if(q && !lista.length) return '<div style="text-align:center;padding:24px;color:#64748b;font-weight:700;">Nenhum relatório a validar com "'+esc(q)+'"</div>';
-    return '<div style="font-size:12.5px;color:#64748b;margin:0 0 8px;">'+(q?(lista.length+' de '+p.length+' relatório(s)'):(p.length+' relatório(s) a validar'))+'</div>'+
+    const tecF=String(window._valTec||'');
+    const lista=filtrados();
+    if((q||tecF) && !lista.length) return '<div style="text-align:center;padding:24px;color:#64748b;font-weight:700;">Nenhum relatório a validar'+(q?' com "'+esc(q)+'"':'')+(tecF?' do técnico '+esc(tecF):'')+'</div>';
+    return '<div style="font-size:12.5px;color:#64748b;margin:0 0 8px;">'+((q||tecF)?(lista.length+' de '+p.length+' relatório(s)'):(p.length+' relatório(s) a validar'))+'</div>'+
             (lista.length?lista.map(m=>'<div class="vp-item"><div style="font-weight:800;color:#0f2447;">'+esc(m.osId)+' · '+esc(m.clienteNome||'—')+'</div>'
         +'<div style="font-size:12.5px;color:#64748b;margin-top:3px;">'+esc(m.tecnicoNome||'')+' · '+(m.motivo==='edicao'?'corrigido pelo técnico':'OS fechada')+' · '+new Date(m.criadoEm).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</div>'
         +(()=>{ const r=relDe(m.osId), o=((r&&r.campos&&r.campos.obsAdmin)||m.obsAdmin||'').trim(); return o?'<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:9px 11px;margin-top:8px;font-size:13.5px;color:#78350f;white-space:pre-wrap;"><strong>📌 Observação do técnico</strong>\n'+esc(o)+'</div>':''; })()
@@ -39683,14 +39738,16 @@ window.abrirApresentacaoGrupo = function(){
   function desenhar(){
     const el=document.getElementById('val-lista');
     const _it=document.getElementById('val-itens');
-    if(_it && document.getElementById('val-busca')){ _it.innerHTML=itensHtml(); return; }   // não perde o foco da pesquisa
+    if(_it && document.getElementById('val-busca')){ const _st=document.getElementById('val-tec'); if(_st) _st.innerHTML=tecOpcoesHtml(); _it.innerHTML=itensHtml(); return; }   // não perde o foco da pesquisa
     el.innerHTML='<div style="display:flex;align-items:center;margin-bottom:12px;"><strong style="font-size:17px;color:#0f2447;">Relatórios a validar</strong>'
       +'<button onclick="document.getElementById(\'val-painel\').classList.remove(\'on\')" style="margin-left:auto;border:0;background:#f1f5f9;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;">✕</button></div>'
       +'<div style="font-size:13px;color:#64748b;margin-bottom:10px;">Fechados pelos técnicos como preliminares. Só depois de validados podem ser enviados ao cliente.</div>'
       +'<input id="val-busca" type="search" inputmode="search" autocomplete="off" placeholder="🔍 Pesquisar nº da OS, cliente ou técnico" value="'+esc(window._valBusca||'')+'" oninput="valFiltrar(this.value)" style="width:100%;font-size:16px;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;margin-bottom:12px;box-sizing:border-box;">'
+      +'<div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;"><select id="val-tec" onchange="valFiltrarTec(this.value)" style="flex:1;font-size:15px;padding:11px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;">'+tecOpcoesHtml()+'</select>'
+      +'<button onclick="valImprimir()" style="border:0;background:#0f2447;color:#fff;border-radius:10px;padding:12px 16px;font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap;">🖨️ Imprimir</button></div>'
       +'<div id="val-itens">'+itensHtml()+'</div>';
   }
-  window.valAbrirPainel=function(){ try{ if('Notification' in window && Notification.permission==='default') Notification.requestPermission(); }catch(e){} desenhar(); document.getElementById('val-painel').classList.add('on'); };
+  window.valAbrirPainel=function(){ window._valTec=''; try{ if('Notification' in window && Notification.permission==='default') Notification.requestPermission(); }catch(e){} desenhar(); document.getElementById('val-painel').classList.add('on'); };
   window.valVer=function(id){ document.getElementById('val-painel').classList.remove('on'); if(typeof rpVerRelatorio==='function') rpVerRelatorio(id); };
   window.valRever=function(id){ document.getElementById('val-painel').classList.remove('on'); if(typeof rpAbrirFormulario==='function') rpAbrirFormulario(id); };
   window.valRetorno=function(id){ document.getElementById('val-painel').classList.remove('on'); if(typeof agendarRetornoRastreador==='function') agendarRetornoRastreador(id); };
@@ -40285,6 +40342,133 @@ window.abrirApresentacaoGrupo = function(){
       +'</tbody></table><scr'+'ipt>setTimeout(function(){window.print()},300)</scr'+'ipt></body></html>');
     w.document.close();
   };
+})();
+</script>
+
+<!-- ═══ v16.50 — RETORNOS A REALIZAR (rastreador químico) ═══
+     Painel com a quantidade de retornos agendados por realizar, por técnico, com filtro e impressão. -->
+<style>
+#ret-pill{position:fixed;left:16px;bottom:78px;z-index:940;background:#7c3aed;color:#fff;border:0;border-radius:24px;padding:12px 18px;font-weight:800;font-size:14px;box-shadow:0 8px 24px rgba(124,58,237,.35);cursor:pointer;display:none;}
+#ret-painel{position:fixed;inset:0;z-index:1001;background:rgba(15,36,71,.45);display:none;align-items:flex-end;justify-content:center;}
+#ret-painel.on{display:flex;}
+#ret-painel .rp{background:#fff;width:100%;max-width:680px;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom,0px) + 16px);}
+#ret-painel .rp-item{border:1.5px solid #ddd6fe;border-radius:12px;padding:11px 12px;margin-bottom:9px;}
+#ret-painel .chip{display:inline-block;border:1.5px solid #ddd6fe;background:#faf5ff;color:#6d28d9;border-radius:20px;padding:6px 12px;font-weight:700;font-size:13px;margin:0 6px 6px 0;cursor:pointer;}
+#ret-painel .chip.on{background:#7c3aed;color:#fff;border-color:#7c3aed;}
+</style>
+<button id="ret-pill" onclick="retAbrirPainel()"></button>
+<div id="ret-painel" onclick="if(event.target===this)this.classList.remove('on')"><div class="rp" id="ret-lista"></div></div>
+<script>
+(function(){
+  'use strict';
+  const GEST=['admin','gerente','supervisor'];
+  const role=()=>window.currentUser&&window.currentUser.role;
+  const ehTec=()=>role()==='tecnico';
+  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const hoje=()=>new Date().toISOString().slice(0,10);
+  const ordens=()=>{ try{ return (typeof getVisibleOrdens==='function'?getVisibleOrdens():(window.DB.ordens||[])); }catch(e){ return window.DB.ordens||[]; } };
+  const ehPend=o=>!!o._retornoDe && (o.estado==='agendada'||o.estado==='em_curso');
+  const pendentes=()=>{
+    let l=ordens().filter(ehPend);
+    if(ehTec()){ const me=window.currentUser.id; l=l.filter(o=>(o.tecnicos||[]).includes(me)); }
+    return l.sort((a,b)=>((a.data||'')+(a.horaIni||'')).localeCompare((b.data||'')+(b.horaIni||'')));
+  };
+  const tecNome=id=>((window.DB.users||[]).find(u=>u.id===id)||{}).name||'(sem técnico)';
+  const clienteNome=o=>{ const c=(window.DB.clientes||[]).find(x=>x.id===o.clienteId)||{}; return c.nome||o.clienteNomeSnapshot||'—'; };
+  const dfmt=d=>String(d||'').split('-').reverse().join('/');
+  const atrasada=o=>o.estado==='agendada' && (o.data||'')<hoje();
+  const estadoTxt=o=>o.estado==='em_curso'?'Em curso':(atrasada(o)?'Atrasado':'Agendado');
+
+  // Info usada no modal "Agendar Retorno UV": retornos já criados a partir desta OS
+  window.hgRetornosInfoHtml=function(osId){
+    if(!GEST.includes(role())) return '';   // só gestão
+    const todos=(window.DB.ordens||[]).filter(o=>o._retornoDe===osId);
+    const pend=todos.filter(ehPend);
+    const meus=pendentes().length;
+    let h='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #86efac;font-size:12px;color:#166534;">'
+      +'<strong>Retornos desta OS:</strong> '+todos.length+' agendado(s), <strong>'+pend.length+' por realizar</strong>';
+    if(todos.length){ h+='<ul style="margin:4px 0 0 16px;padding:0;">'+todos.map(o=>'<li>'+esc(o.id)+' — '+esc(dfmt(o.data))+(o.horaIni?' '+esc(o.horaIni):'')+' ('+(o.estado==='concluida'||o.estado==='os_fechada'?'realizado':estadoTxt(o).toLowerCase())+')</li>').join('')+'</ul>'; }
+    h+='<div style="margin-top:4px;">'+(ehTec()?'Os teus retornos por realizar':'Retornos por realizar no total')+': <strong>'+meus+'</strong></div></div>';
+    return h;
+  };
+
+  let _tec='';
+  function agrupar(l){ const g={}; l.forEach(o=>{ const ids=(o.tecnicos&&o.tecnicos.length)?o.tecnicos:['']; ids.forEach(id=>{ (g[id]=g[id]||[]).push(o); }); }); return g; }
+  function filtrados(){
+    const p=pendentes();
+    return (_tec&&!ehTec())?p.filter(o=>(o.tecnicos||[]).includes(_tec)):p;
+  }
+  function itensHtml(){
+    const l=filtrados();
+    if(!l.length) return '<div style="text-align:center;padding:24px;color:#16a34a;font-weight:700;">Sem retornos por realizar ✅</div>';
+    return l.map(o=>'<div class="rp-item"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><strong style="color:#0f2447;">'+esc(o.id)+'</strong><span style="font-size:12px;color:'+(atrasada(o)?'#b91c1c':'#6d28d9')+';font-weight:800;">'+estadoTxt(o)+'</span><span style="margin-left:auto;font-weight:700;">'+esc(dfmt(o.data))+(o.horaIni?' · '+esc(o.horaIni):'')+'</span></div>'
+      +'<div style="font-size:13px;color:#334155;margin-top:3px;">'+esc(clienteNome(o))+'</div>'
+      +'<div style="font-size:12px;color:#64748b;margin-top:2px;">'+esc((o.tecnicos||[]).map(tecNome).join(', ')||'(sem técnico)')+' · OS origem '+esc(o._retornoDe)+'</div>'
+      +'<div class="vp-acts" style="margin-top:8px;"><button style="border:1.5px solid #cbd5e1;background:#f8fafc;border-radius:9px;padding:9px 14px;font-weight:700;cursor:pointer;" onclick="document.getElementById(\'ret-painel\').classList.remove(\'on\');osAbrirDetalhe(\''+esc(o.id)+'\')">👁 Abrir OS</button></div></div>').join('');
+  }
+  function resumoHtml(){
+    const p=pendentes();
+    const atras=p.filter(atrasada).length;
+    let h='<div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">'
+      +'<div style="flex:1;min-width:120px;background:#faf5ff;border:1.5px solid #ddd6fe;border-radius:12px;padding:10px 12px;"><div style="font-size:26px;font-weight:900;color:#6d28d9;">'+p.length+'</div><div style="font-size:12px;color:#64748b;font-weight:700;">retornos a realizar</div></div>'
+      +'<div style="flex:1;min-width:120px;background:'+(atras?'#fef2f2':'#f0fdf4')+';border:1.5px solid '+(atras?'#fecaca':'#bbf7d0')+';border-radius:12px;padding:10px 12px;"><div style="font-size:26px;font-weight:900;color:'+(atras?'#b91c1c':'#15803d')+';">'+atras+'</div><div style="font-size:12px;color:#64748b;font-weight:700;">em atraso</div></div></div>';
+    if(!ehTec()){
+      const g=agrupar(p); const ids=Object.keys(g).sort((a,b)=>tecNome(a).localeCompare(tecNome(b),'pt'));
+      h+='<div style="margin-bottom:8px;"><span class="chip'+(!_tec?' on':'')+'" onclick="retFiltrar(\'\')">Todos ('+p.length+')</span>'
+        +ids.map(id=>'<span class="chip'+(_tec===id?' on':'')+'" onclick="retFiltrar(\''+esc(id)+'\')">'+esc(tecNome(id))+' ('+g[id].length+')</span>').join('')+'</div>';
+    }
+    return h;
+  }
+  function desenhar(){
+    const el=document.getElementById('ret-lista'); if(!el) return;
+    el.innerHTML='<div style="display:flex;align-items:center;margin-bottom:12px;"><strong style="font-size:17px;color:#0f2447;">🔬 Retornos a realizar</strong>'
+      +'<button onclick="retImprimir()" style="margin-left:auto;border:0;background:#0f2447;color:#fff;border-radius:10px;padding:10px 14px;font-weight:800;font-size:14px;cursor:pointer;">🖨️ Imprimir</button>'
+      +'<button onclick="document.getElementById(\'ret-painel\').classList.remove(\'on\')" style="margin-left:8px;border:0;background:#f1f5f9;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;">✕</button></div>'
+      +'<div style="font-size:13px;color:#64748b;margin-bottom:10px;">Retornos de rastreador químico já agendados e ainda por realizar.</div>'
+      +'<div id="ret-resumo">'+resumoHtml()+'</div><div id="ret-itens">'+itensHtml()+'</div>';
+  }
+  window.retAbrirPainel=function(){ if(!GEST.includes(role())) return; _tec=''; desenhar(); document.getElementById('ret-painel').classList.add('on'); };
+  window.retFiltrar=function(id){ _tec=id||''; desenhar(); };
+  window.retImprimir=function(){
+    const l=filtrados();
+    if(!l.length){ try{ toast('Sem retornos por realizar para imprimir','⚠️'); }catch(e){} return; }
+    const g=agrupar(l); const ids=Object.keys(g).sort((a,b)=>tecNome(a).localeCompare(tecNome(b),'pt'));
+    const corpo=ids.map(id=>{
+      const linhas=g[id].map(o=>'<tr><td><b>'+esc(o.id)+'</b></td><td>'+esc(dfmt(o.data))+(o.horaIni?' '+esc(o.horaIni):'')+'</td><td>'+esc(clienteNome(o))+'</td><td>'+esc(o._retornoDe)+'</td><td>'+estadoTxt(o)+'</td></tr>').join('');
+      return '<h3>'+esc(tecNome(id))+' <span class="n">('+g[id].length+' a realizar)</span></h3><table><thead><tr><th>OS retorno</th><th>Data</th><th>Cliente</th><th>OS origem</th><th>Estado</th></tr></thead><tbody>'+linhas+'</tbody></table>';
+    }).join('');
+    const nome=(_tec&&!ehTec())?tecNome(_tec):(ehTec()?window.currentUser.name:'');
+    const html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Retornos a realizar</title><style>@page{size:A4;margin:14mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;font-size:12px;}h1{font-size:18px;margin:0 0 2px;}h3{font-size:13px;margin:16px 0 4px;color:#0f2447;}h3 .n{color:#6d28d9;font-weight:600;}.sub{color:#64748b;margin-bottom:6px;}table{width:100%;border-collapse:collapse;}tr{page-break-inside:avoid;}th{background:#f1f5f9;text-align:left;padding:5px 6px;border:1px solid #cbd5e1;font-size:11px;}td{padding:5px 6px;border:1px solid #e2e8f0;vertical-align:top;}</style></head><body><h1>Retornos a realizar (rastreador químico)</h1><div class="sub">'+(nome?'Técnico: <b>'+esc(nome)+'</b> · ':'Todos os técnicos · ')+l.length+' retorno(s) · Impresso em '+esc(new Date().toLocaleString('pt-PT'))+'</div>'+corpo+'</body></html>';
+    if(typeof hgImprimirHTML==='function') hgImprimirHTML(html); else { const w=window.open('','_blank'); if(w){ w.document.write(html); w.document.close(); w.print(); } }
+  };
+
+  // Menu lateral (técnico e gestão) + pílula do técnico
+  const _rs=window.renderSidebar;
+  if(typeof _rs==='function'){
+    window.renderSidebar=function(){
+      const r=_rs.apply(this, arguments);
+      try{
+        document.querySelectorAll('.ni[data-ret]').forEach(e=>e.remove());
+        const ref=document.querySelector('.ni[data-page="relat-pesquisa"]');
+        if(ref && GEST.includes(role())){
+          const n=pendentes().length;
+          const d=document.createElement('div'); d.className='ni'; d.setAttribute('data-ret','1'); d.onclick=()=>retAbrirPainel();
+          d.innerHTML='<span class="ico">🔬</span> Retornos a realizar'+(n?'<span class="nb" style="background:#7c3aed;">'+n+'</span>':'');
+          ref.parentNode.insertBefore(d, ref.nextSibling);
+        }
+      }catch(e){}
+      return r;
+    };
+  }
+  function pill(){
+    const b=document.getElementById('ret-pill'); if(!b) return;
+    b.style.display='none'; return;   // técnicos não veem esta informação
+    const n=pendentes().length;
+    b.style.display=n?'block':'none';
+    b.textContent='🔬 '+n+' retorno'+(n>1?'s':'')+' a realizar';
+  }
+  let _ultN=-1;
+  setInterval(()=>{ try{ if(!window.currentUser) return; pill(); const n=pendentes().length; if(n!==_ultN){ _ultN=n; renderSidebar(); } if(document.getElementById('ret-painel').classList.contains('on')) desenhar(); }catch(e){} }, 5000);
 })();
 </script>
 </body>

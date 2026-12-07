@@ -5434,6 +5434,7 @@ function dashDesenharEvolucao(){
 
   host.innerHTML = `
     ${cardMes}${cardAno}
+    <div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-ghost btn-sm" onclick="hgImprimirForaMes()">🖨 OS fora do cálculo — mês</button><button class="btn btn-ghost btn-sm" onclick="hgImprimirForaAno(${ano})">🖨 OS fora do cálculo — ${ano}</button></div>
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
       <div class="mchart-title" style="margin:0;">📊 Mês a mês — ${ano}</div>
       <div style="display:flex;gap:6px;align-items:center;">
@@ -8770,7 +8771,7 @@ function renderReports(){
       <div class="sc-label">${label}</div>
       <div class="sc-val" style="color:${cor}">${val}</div>
       <div style="font-size:10px;color:var(--text3);margin-top:2px;">${sub||''}</div>
-    </div>`).join('');
+    </div>`).join('')+`<div style="grid-column:1/-1;"><button class="btn btn-ghost btn-sm" onclick="hgImprimirForaRep()">🖨 Imprimir OS que não entraram no cálculo</button></div>`;
 
   // Breakdown por técnico
   const byTech={};
@@ -36489,6 +36490,61 @@ window.cliHistoricoImprimir = function(cliId){
     const el=document.createElement('div'); el.className='ni'; el.id='ni-conf'; el.innerHTML='<span class="ico">🧮</span> Conferência de valores';
     el.onclick=()=>{ try{ if(typeof closeSidebar==='function') closeSidebar(); }catch(e){} window.hgConferenciaAbrir(); }; n.appendChild(el);
   }catch(e){} },2500);
+})();
+</script>
+<script>
+// v16.49 — Imprimir as OS que NÃO entraram no cálculo da receita (com o motivo)
+(function(){
+  const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const eur=n=>(parseFloat(n)||0).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+  const fd=d=>d?String(d).slice(0,10).split('-').reverse().join('/'):'—';
+  function lista(de,ate){
+    const D0=de||'0000-00-00', D1=ate||'9999-12-31';
+    const dentro=d=>d&&d>=D0&&d<=D1;
+    const rc={}; (window.DB.recibos||[]).forEach(r=>{ if(r.osId&&!rc[r.osId]) rc[r.osId]=r; });
+    const out=[];
+    ((typeof getVisibleOrdens==='function')?getVisibleOrdens():(window.DB.ordens||[])).forEach(o=>{
+      const dAg=String(o.data||'').slice(0,10);
+      const concl=(o.estado==='concluida'||o.estado==='os_fechada');
+      const dFim=concl?(window.hgDataFimOS(o)||dAg):'';
+      const V=window.hgValorOS(o,rc[o.id]);
+      const nf=(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o));
+      let motivo='';
+      if(o.estado==='cancelada'||o.estado==='perdida'){
+        if(!dentro(dAg)) return;
+        motivo=o.naoExecutada?(o.naoExecPendente?'Não executada — a aguardar valor da administração':'Não executada — encerrada sem cobrança'):'Cancelada';
+      } else if(nf){
+        if(!dentro(dAg)&&!dentro(dFim)) return; motivo='Garantia / orçamento (não fatura)';
+      } else if(concl){
+        if(dentro(dFim)){ if(V.net) return; motivo='Concluída sem valor (conta 0 €)'; }
+        else if(dentro(dAg)) motivo='Concluída fora do período (terminou em '+fd(dFim)+')';
+        else return;
+      } else if(o.estado==='em_curso'){ if(!dentro(dAg)) return; motivo='Em curso — sem valor até ser fechada'; }
+      else { if(!dentro(dAg)) return; motivo='Agendada — ainda não realizada'; }
+      const cli=(window.DB.clientes||[]).find(c=>c.id===o.clienteId);
+      const tid=(function(){ try{ return window.hgTecReceita(o,'__sem__'); }catch(e){ return '__sem__'; } })();
+      out.push({id:o.id,data:dAg,fim:dFim,cli:(cli&&cli.nome)||o.clienteNomeSnapshot||o.clienteNome||'—',tec:tid==='__sem__'?'Sem técnico':(((window.DB.users||[]).find(u=>u.id===tid)||{}).name||tid),
+        srv:(((window.DB.servicos||[]).find(x=>x.id===o.servicoId))||{}).nome||o.servicoNome||'',net:V.net,motivo});
+    });
+    return out;
+  }
+  window.hgImprimirForaCalculo=function(de,ate,rotulo){
+    const L=lista(de,ate);
+    const G={}; L.forEach(x=>(G[x.motivo.replace(/\(terminou em .*\)/,'(terminou noutro período)')]=G[x.motivo.replace(/\(terminou em .*\)/,'(terminou noutro período)')]||[]).push(x));
+    const per=(de||ate)?fd(de)+' a '+fd(ate):'todo o período';
+    let h='<h1 style="font-size:19px;margin:0 0 4px;">OS que não entraram no cálculo da receita</h1><div style="font-size:12px;color:#475569;margin-bottom:10px;">Período: '+esc(rotulo||per)+' · valores s/IVA (valor da OS, mesmo não contando) · gerado em '+new Date().toLocaleString('pt-PT')+'</div>';
+    if(!L.length) h+='<p>Nenhuma OS fora do cálculo neste período.</p>';
+    Object.keys(G).sort().forEach(m=>{ const g=G[m].sort((a,b)=>String(a.data).localeCompare(String(b.data))); const t=g.reduce((s,x)=>s+x.net,0);
+      h+='<h2 style="font-size:14px;margin:16px 0 4px;color:#1e3a8a;">'+esc(m)+' — '+g.length+' OS · '+eur(t)+'</h2><table><thead><tr><th>OS</th><th>Agend.</th><th>Fim</th><th>Cliente</th><th>Técnico</th><th>Serviço</th><th style="text-align:right;">S/ IVA</th></tr></thead><tbody>'
+        +g.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+fd(x.data)+'</td><td>'+fd(x.fim)+'</td><td>'+esc(x.cli)+'</td><td>'+esc(x.tec)+'</td><td>'+esc(x.srv)+'</td><td style="text-align:right;white-space:nowrap;">'+eur(x.net)+'</td></tr>').join('')+'</tbody></table>'; });
+    h+='<p style="font-size:10.5px;color:#64748b;margin-top:16px;">Total de OS fora do cálculo: '+L.length+'. Entram na receita: OS concluídas e faturáveis cuja data de fim está no período.</p>';
+    const w=window.open('','_blank'); if(!w){ alert('Permita pop-ups para imprimir.'); return; }
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>OS fora do cálculo</title><style>body{font-family:Arial,sans-serif;padding:22px;color:#0f172a;}table{width:100%;border-collapse:collapse;font-size:11.5px;}th{background:#1e3a8a;color:#fff;padding:5px 6px;text-align:left;}td{border:1px solid #cbd5e1;padding:4px 6px;}</style></head><body>'+h+'<script>window.onload=function(){setTimeout(function(){window.print();},300);}<\/script></body></html>');
+    w.document.close();
+  };
+  window.hgImprimirForaRep=function(){ const iv=(typeof _repIntervalo==='function')?_repIntervalo():{}; if(iv.dias&&iv.dias.length){ const d=[...iv.dias].sort(); return hgImprimirForaCalculo(d[0],d[d.length-1]); } hgImprimirForaCalculo(iv.de||'',iv.ate||''); };
+  window.hgImprimirForaMes=function(){ const n=new Date(),p=x=>String(x).padStart(2,'0'),m=n.getFullYear()+'-'+p(n.getMonth()+1); hgImprimirForaCalculo(m+'-01',m+'-31','mês em curso'); };
+  window.hgImprimirForaAno=function(a){ hgImprimirForaCalculo(a+'-01-01',a+'-12-31','ano '+a); };
 })();
 </script>
 <!-- v16.49 — Horas trabalhadas, data fim do trabalho e "trabalho não executado" -->

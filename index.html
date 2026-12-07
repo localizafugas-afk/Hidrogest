@@ -4,6 +4,7 @@
 <script>
 // v16.49 — Relatório entregue depois de 4 dias não entra no cálculo (prazo 2→4 dias), com aviso ao técnico; ecrã do técnico sem a palavra 'comissão' (Meu desempenho).
 // v16.49 — Técnico: resumo diário (1.º acesso) dos seus relatórios em aberto / para validar.
+// v16.49 — Motor único de receita/agendamentos (hgValorOS, hgReceitaPeriodo, hgAgendamentos) usado em todos os relatórios + 🧮 Conferência de valores (mostra onde está qualquer diferença).
 // v16.49 — Mensagens admin↔técnicos (menu 💬) com aviso de leitura; resumo diário de relatórios também para Aldo/Ronaldo.
 // v16.49 — Trabalho não executado (técnico marca, sem tempo; admin define valor e encerra); receita por técnico pela DATA FIM do trabalho, em curso sem valor, horas sem pausas; relatório novo (mês a mês, por serviço, alertas, conferência, CSV).
 // v16.48 — Comissão: deteção (fuga/infiltração) sempre 5%, mesmo com valor fixo.
@@ -7812,34 +7813,69 @@ window.hgTecReceita = function(o, fallbackId){
   }
   return dono;
 };
-// v16.49 — passa a usar a DATA FIM do trabalho; em curso sem valor.
-// v16.20 — FATURAÇÃO do período (mesma base de "Receita por técnico"): OS concluídas + em curso, por data de agendamento,
-// sem garantias/orçamentos nem canceladas; valores sem IVA; cada OS pertence a UM técnico (hgTecReceita).
-window.hgReceitaPeriodo = function(dentro){
+// v16.49 — MOTOR ÚNICO DE RECEITA. Todos os relatórios (painel, relatórios financeiros, receita por técnico,
+// conciliação, previsões, emails) usam estas funções, por isso o valor é o mesmo em todo o lado.
+//  • Valor da OS (s/IVA): o.net → recibo.net → total/(1+IVA) → reserva. c/IVA: o.total → recibo.total → net×(1+IVA).
+//  • Concluída: conta na DATA FIM do trabalho. Em curso: listada SEM valor. Agendada: só previsão. Garantia/orçamento e canceladas: fora.
+window.hgValorOS = function(o, rc){
   const num=v=>{const n=parseFloat(String(v==null?0:v).replace(',','.'));return isNaN(n)?0:n;};
+  if(rc===undefined) rc=(window.DB.recibos||[]).find(r=>r.osId===o.id);
+  const iva=num(o.iva)||23;
+  let net=num(o.net)||num(rc&&rc.net), origem=num(o.net)?'OS':(num(rc&&rc.net)?'recibo':'');
+  if(!net){ const t=num(o.total)||num(rc&&rc.total); if(t){ net=t/(1+iva/100); origem='total÷IVA'; } }
+  if(!net){ net=window.hgNetReserva(o); if(net) origem='reserva'; }
+  let total=num(o.total)||num(rc&&rc.total); if(!total && net) total=net*(1+iva/100);
+  return {net,total,iva,origem};
+};
+window.hgReceitaPeriodo = function(dentro){
   const users=window.DB.users||[];
   const reciboDe={}; (window.DB.recibos||[]).forEach(r=>{ if(r.osId && !reciboDe[r.osId]) reciboDe[r.osId]=r; });
+  const srvNome=id=>{ const x=(window.DB.servicos||[]).find(v=>v.id===id); return (x&&x.nome)||''; };
   const ordens=(typeof getVisibleOrdens==='function')?(getVisibleOrdens()||[]):(window.DB.ordens||[]);
-  const por={}, T={n:0,fat:0,rec:0,ar:0,ec:0,horas:0};
+  const por={}, T={n:0,fat:0,fatB:0,rec:0,ar:0,ec:0,horas:0,nec:0}, rows=[], bySrv={};
   ordens.forEach(o=>{
     const concl=(o.estado==='concluida'||o.estado==='os_fechada');
-    // v16.49 — concluídas contam pela DATA FIM do trabalho; em curso só contam como "em curso" (sem valor)
-    if(!dentro(concl?(window.hgDataFimOS(o)||o.data):o.data)) return;
+    const dRef=concl?(window.hgDataFimOS(o)||String(o.data||'').slice(0,10)):String(o.data||'').slice(0,10);
+    if(!dentro(dRef)) return;
     if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;
     if(!concl && o.estado!=='em_curso') return;
     const rc=reciboDe[o.id];
-    let net=num(o.net)||num(rc&&rc.net);
-    if(!net){ const t=num(o.total)||num(rc&&rc.total); net=t?t/(1+(num(o.iva)||23)/100):0; }
-    if(!net) net=window.hgNetReserva(o);
+    const V=window.hgValorOS(o,rc), net=V.net;
     const pago=(o.pago===true)||(rc&&rc.status==='paid');
     const id=window.hgTecReceita(o,(rc&&rc.techId)||'__sem__');
     const nome=id==='__sem__'?'Sem técnico':((users.find(u=>u.id===id)||{}).name||id);
-    const x=por[id]||(por[id]={id,nome,n:0,fat:0,rec:0,ar:0,ec:0});
-    if(!concl){ x.nec=(x.nec||0)+1; T.nec=(T.nec||0)+1; return; }   // em curso: sem valor
+    const x=por[id]||(por[id]={id,nome,n:0,fat:0,rec:0,ar:0,ec:0,nec:0});
+    const sv=srvNome(o.servicoId)||o.servicoNome||'(sem serviço)';
+    if(!concl){ x.nec++; T.nec++; rows.push({id:o.id,cat:'ec',net:0,total:0,tecId:id,servico:sv,dataRef:dRef,origem:V.origem}); return; }   // em curso: sem valor
     const cat=pago?'rec':'ar';
-    x.n++; x.fat+=net; x[cat]+=net; T.n++; T.fat+=net; T[cat]+=net;
+    x.n++; x.fat+=net; x[cat]+=net; T.n++; T.fat+=net; T.fatB+=V.total; T[cat]+=net;
+    const b=bySrv[sv]||(bySrv[sv]={n:0,net:0}); b.n++; b.net+=net;
+    rows.push({id:o.id,cat,net,total:V.total,tecId:id,servico:sv,dataRef:dRef,origem:V.origem});
   });
-  return {por,T};
+  return {por,T,rows,bySrv};
+};
+
+// v16.49 — AGENDAMENTOS (por data de agendamento). Cada OS cai numa só categoria; soma das categorias = total de OS do período.
+//  valor s/IVA = hgValorOS. "previsto" = agendadas + em curso faturáveis.
+window.hgAgendamentos = function(de, ate){
+  const ordens=(typeof getVisibleOrdens==='function')?(getVisibleOrdens()||[]):(window.DB.ordens||[]);
+  const C={concluida:{n:0,net:0,total:0},agendada:{n:0,net:0,total:0},em_curso:{n:0,net:0,total:0},naofat:{n:0,net:0,total:0},cancelada:{n:0,net:0,total:0}};
+  const rows=[];
+  ordens.forEach(o=>{
+    const d=String(o.data||'').slice(0,10); if(!d) return;
+    if((de&&d<de)||(ate&&d>ate)) return;
+    const V=window.hgValorOS(o);
+    let cat;
+    if(o.estado==='cancelada'||o.estado==='perdida') cat='cancelada';
+    else if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) cat='naofat';
+    else if(o.estado==='concluida'||o.estado==='os_fechada') cat='concluida';
+    else if(o.estado==='em_curso') cat='em_curso';
+    else cat='agendada';
+    C[cat].n++; C[cat].net+=V.net; C[cat].total+=V.total;
+    rows.push({id:o.id,data:d,cat,net:V.net,total:V.total,estado:o.estado});
+  });
+  const n=rows.length, prev={n:C.agendada.n+C.em_curso.n,net:C.agendada.net+C.em_curso.net,total:C.agendada.total+C.em_curso.total};
+  return {C,rows,n,prev};
 };
 
 window._repTecFiltro = window._repTecFiltro || '';
@@ -7873,7 +7909,10 @@ function repRenderTecnico(recs){
     const outroDono=window._repTecFiltro && dono!==window._repTecFiltro && todos.includes(window._repTecFiltro);
     if(window._repTecFiltro && dono!==window._repTecFiltro && !outroDono) return;
     const pago=(o.pago===true)||(rc&&rc.status==='paid');
-    const net=liq(o,rc), br=bruto(o,rc);
+    let net=liq(o,rc), br=bruto(o,rc);
+    const _concl=(o.estado==='concluida'||o.estado==='os_fechada');
+    const _dRef=_concl?(window.hgDataFimOS(o)||String(o.data||'').slice(0,10)):String(o.data||'').slice(0,10);   // v16.49 data fim
+    if(o.estado==='em_curso'){ net=0; br=0; }   // v16.49 em curso: sem valor
     const cli=(window.DB.clientes||[]).find(x=>x.id===o.clienteId);
     const cliNome=(cli&&cli.nome)||o.clienteNomeSnapshot||o.clienteNome||'—';
     const naoFat=(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o));
@@ -7884,8 +7923,8 @@ function repRenderTecnico(recs){
     else if(o.estado==='em_curso') cat='curso';
     else cat='agend';
     const tecTxt=ids.map(nomeDe).join(' + ');
-    if(outroDono){ if(dentro(o.data) && o.estado!=='cancelada' && !naoFat) linhas.push({os:o.id,data:String(o.data||'').slice(0,10),cli:cliNome,tec:nomeDe(window._repTecFiltro),cat:'Receita vai para outro técnico',net,notas:'receita de '+nomeDe(dono)}); return; }
-    if(dentro(o.data)){
+    if(outroDono){ if(dentro(_dRef) && o.estado!=='cancelada' && !naoFat) linhas.push({os:o.id,data:String(o.data||'').slice(0,10),cli:cliNome,tec:nomeDe(window._repTecFiltro),cat:'Receita vai para outro técnico',net,notas:'receita de '+nomeDe(dono)}); return; }
+    if(dentro(_dRef)){
       ids.forEach(id=>{ const t=get(id); t.c[cat].v+=net; t.c[cat].b+=br; t.c[cat].n++; t.tot+=net; t.totB+=br; t.n++; });
       U.c[cat].v+=net; U.c[cat].b+=br; U.c[cat].n++; U.tot+=net; U.totB+=br; U.n++;
       const notas=[];
@@ -8148,10 +8187,10 @@ function repRenderPrevisaoCaixa(){
   _ordensUnicas.forEach(o=>{
     if(!porDia[o.data]) porDia[o.data]={os:[],total:0};
     porDia[o.data].os.push(o);
-    porDia[o.data].total += parseFloat(o.total||0);
+    porDia[o.data].total += window.hgValorOS(o).net;
   });
 
-  const totalPrevisto = _ordensUnicas.reduce((s,o)=>s+parseFloat(o.total||0),0);
+  const totalPrevisto = _ordensUnicas.reduce((s,o)=>s+window.hgValorOS(o).net,0);   // v16.49 s/IVA (motor único)
   const totalGeral = totalPendente + totalPrevisto;
 
   const dias = [];
@@ -8263,15 +8302,17 @@ async function repEnviarEmailRelatorio(){
     ? `${new Date(de+'T12:00:00').toLocaleDateString('pt-PT',{day:'2-digit',month:'long'})} a ${new Date(ate+'T12:00:00').toLocaleDateString('pt-PT',{day:'2-digit',month:'long',year:'numeric'})}`
     : 'Período seleccionado';
 
-  const totalBruto = recs.reduce((s,r)=>s+parseFloat(r.total||0),0);
-  const totalLiq   = recs.reduce((s,r)=>s+parseFloat(r.net||0),0);
-  const totalIva   = recs.reduce((s,r)=>s+parseFloat(r.iva||0),0);
+  // v16.49 — valores do motor único (igual ao painel e a "Receita por técnico"): OS concluídas pela data de fim, s/IVA
+  const _RPm=window.hgReceitaPeriodo(d=>{ d=String(d||'').slice(0,10); return d && (!de||d>=de) && (!ate||d<=ate); });
+  const totalBruto = _RPm.T.fatB;
+  const totalLiq   = _RPm.T.fat;
+  const totalIva   = _RPm.T.fatB-_RPm.T.fat;
   const pendentes  = (window.DB.recibos||[]).filter(r=>r.status==='pending');
   const totalPend  = pendentes.reduce((s,r)=>s+parseFloat(r.total||r.valor||0),0);
 
   // Por técnico
   const porTec = {};
-  recs.forEach(r=>{ const k=r.tech||'—'; if(!porTec[k]) porTec[k]={total:0,count:0}; porTec[k].total+=parseFloat(r.total||0); porTec[k].count++; });
+  Object.values(_RPm.por).forEach(x=>{ if(x.n) porTec[x.nome]={total:x.fat,count:x.n}; });
   const linhasTec = Object.entries(porTec).sort((a,b)=>b[1].total-a[1].total)
     .map(([tec,v])=>`<tr style="border-bottom:1px solid #e5e7eb;">
       <td style="padding:8px 12px;font-weight:600;">${tec}</td>
@@ -8281,7 +8322,7 @@ async function repEnviarEmailRelatorio(){
 
   // Por serviço
   const porSrv = {};
-  recs.forEach(r=>{ const k=r.service||'—'; if(!porSrv[k]) porSrv[k]={total:0,count:0}; porSrv[k].total+=parseFloat(r.total||0); porSrv[k].count++; });
+  Object.entries(_RPm.bySrv).forEach(([k,v])=>{ porSrv[k]={total:v.net,count:v.n}; });
   const linhasSrv = Object.entries(porSrv).sort((a,b)=>b[1].total-a[1].total).slice(0,6)
     .map(([srv,v])=>`<tr style="border-bottom:1px solid #e5e7eb;">
       <td style="padding:8px 12px;">${srv}</td>
@@ -8292,8 +8333,7 @@ async function repEnviarEmailRelatorio(){
   // Previsão 15 dias
   const hojeStr = new Date().toISOString().slice(0,10);
   const limStr  = new Date(new Date().getTime()+15*24*3600*1000).toISOString().slice(0,10);
-  const previsto = (window.DB.ordens||[]).filter(o=>o.data>=hojeStr&&o.data<=limStr&&['agendada','em_curso'].includes(o.estado));
-  const totalPrev = previsto.reduce((s,o)=>s+parseFloat(o.total||0),0);
+  const totalPrev = window.hgAgendamentos(hojeStr,limStr).prev.net;   // v16.49 motor único (s/IVA)
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;">
 <div style="max-width:700px;margin:0 auto;padding:24px 16px;">
@@ -8307,11 +8347,11 @@ async function repEnviarEmailRelatorio(){
   <!-- KPIs -->
   <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;display:flex;">
     <div style="flex:1;padding:18px;text-align:center;border-right:1px solid #e5e7eb;">
-      <div style="font-size:26px;font-weight:800;color:#15803d;">€${fmt(totalBruto)}</div>
-      <div style="font-size:11px;color:#64748b;margin-top:2px;">Faturado c/IVA</div>
+      <div style="font-size:26px;font-weight:800;color:#15803d;">€${fmt(totalLiq)}</div>
+      <div style="font-size:11px;color:#64748b;margin-top:2px;">Faturado s/IVA (c/IVA €${fmt(totalBruto)})</div>
     </div>
     <div style="flex:1;padding:18px;text-align:center;border-right:1px solid #e5e7eb;">
-      <div style="font-size:26px;font-weight:800;color:#1a6ff5;">${recs.length}</div>
+      <div style="font-size:26px;font-weight:800;color:#1a6ff5;">${_RPm.T.n}</div>
       <div style="font-size:11px;color:#64748b;margin-top:2px;">Serviços</div>
     </div>
     <div style="flex:1;padding:18px;text-align:center;border-right:1px solid #e5e7eb;">
@@ -8546,9 +8586,12 @@ function repRenderPrevisaoReceita(){
   if(f) ords=ords.filter(o=>o.data>=f);
   if(t) ords=ords.filter(o=>o.data<=t);
   const buckets={};
-  ords.forEach(o=>{ const k=_repBucketKey(o.data,_repPrevGran); if(!buckets[k]) buckets[k]={total:0,count:0}; buckets[k].total+=(+o.total||0); buckets[k].count++; });
+  // v16.49 — valor s/IVA do motor único; garantias/orçamentos não faturáveis não entram
+  ords=ords.filter(o=>!(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)));
+  const _v=o=>window.hgValorOS(o).net;
+  ords.forEach(o=>{ const k=_repBucketKey(o.data,_repPrevGran); if(!buckets[k]) buckets[k]={total:0,count:0}; buckets[k].total+=_v(o); buckets[k].count++; });
   const keys=Object.keys(buckets).sort();
-  const totalGeral=ords.reduce((a,o)=>a+(+o.total||0),0);
+  const totalGeral=ords.reduce((a,o)=>a+_v(o),0);
   const max=Math.max(1,...keys.map(k=>buckets[k].total));
   const granBtns=[['diario','Diário'],['semanal','Semanal'],['quinzenal','Quinzenal'],['mensal','Mensal']]
     .map(([id,lbl])=>`<button onclick="repPrevSetGran('${id}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${_repPrevGran===id?'var(--accent)':'#e2e8f0'};background:${_repPrevGran===id?'var(--accent)':'#fff'};color:${_repPrevGran===id?'#fff':'#475569'};font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`).join('');
@@ -8713,10 +8756,10 @@ function renderReports(){
   const _dentroG=d=>{ d=String(d||'').slice(0,10); if(!d) return false; if(_ivG.dias) return _ivG.dias.includes(d); if(_ivG.de && d<_ivG.de) return false; if(_ivG.ate && d>_ivG.ate) return false; return true; };
   const RP=window.hgReceitaPeriodo(_dentroG);
   statsEl.innerHTML=[
-    ['Faturação do período (s/ IVA)',`€${fmt(RP.T.fat)}`,'var(--accent)','OS concluídas + em curso · '+RP.T.n+' OS · sem garantias'],
+    ['Faturação do período (s/ IVA)',`€${fmt(RP.T.fat)}`,'var(--accent)','OS concluídas (pela data de fim) · '+RP.T.n+' OS · sem garantias'],
     ['Já recebido',`€${fmt(RP.T.rec)}`,'var(--green)','OS concluídas e pagas'],
     ['A receber',`€${fmt(RP.T.ar)}`,'var(--yellow)','OS concluídas ainda não pagas'],
-    ['OS em curso',`€${fmt(RP.T.ec)}`,'var(--purple)','ainda por concluir'],
+    ['OS em curso',`${RP.T.nec||0}`,'var(--purple)','sem valor até serem fechadas'],
     ['Recibos pagos — líquido',`€${fmt(totNet)}`,'var(--text2)','só recibos emitidos e pagos no período ('+recs.length+') · valor contabilístico, NÃO é a faturação'],
     ['IVA dos recibos pagos',`€${fmt(totIva)}`,'var(--text2)','recibos pagos no período'],
     ['Horas de Serviço',`${totHoras.toFixed(1)}h`,'var(--text2)','dos recibos pagos'],
@@ -8734,9 +8777,8 @@ function renderReports(){
   recs.forEach(r=>{ if(!byTech[r.tech]) byTech[r.tech]={net:0,gross:0,count:0,hours:0}; byTech[r.tech].net+=r.net||0; byTech[r.tech].gross+=r.total||0; byTech[r.tech].count++; byTech[r.tech].hours+=r.hours||0; });
   const techMax=Math.max(1,...Object.values(byTech).map(v=>v.net));
 
-  // Breakdown por serviço
-  const bySrv={};
-  recs.forEach(r=>{ const k=r.service||'—'; if(!bySrv[k]) bySrv[k]={net:0,count:0}; bySrv[k].net+=r.net||0; bySrv[k].count++; });
+  // Breakdown por serviço — v16.49: do motor único (igual a todos os relatórios)
+  const bySrv=RP.bySrv;
   const srvMax=Math.max(1,...Object.values(bySrv).map(v=>v.net));
 
   gridEl.innerHTML=`
@@ -12290,12 +12332,12 @@ function agAbrirFichaCliente(clienteId){
   const nTotal=oss.length;
   const nConc=oss.filter(o=>o.estado==='concluida'||o.estado==='os_fechada').length;
   const nAbertas=oss.filter(o=>!['concluida','os_fechada','cancelada'].includes(o.estado)).length;
-  const totalFat=oss.reduce((s,o)=>s+(parseFloat(o.total)||0),0);
+  const totalFat=oss.filter(o=>(o.estado==='concluida'||o.estado==='os_fechada') && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o))).reduce((s,o)=>s+window.hgValorOS(o).net,0);   // v16.49 s/IVA, só concluídas faturáveis
   document.getElementById('mo-cliente-os-resumo').innerHTML=[
     ['Total OS',nTotal,'#eff6ff','#1e40af','#bfdbfe'],
     ['Concluídas',nConc,'#f0fdf4','#15803d','#86efac'],
     ['Em aberto',nAbertas,'#fffbeb','#92400e','#fde68a'],
-    ['Faturado',`€${osFmt(totalFat)}`,'#f5f3ff','#6d28d9','#ddd6fe'],
+    ['Faturado s/IVA',`€${osFmt(totalFat)}`,'#f5f3ff','#6d28d9','#ddd6fe'],
   ].map(([l,v,bg,cor,bd])=>`<div style="flex:1;min-width:110px;background:${bg};border:1px solid ${bd};border-radius:10px;padding:8px 12px;">
     <div style="font-size:11px;color:${cor};font-weight:600;opacity:.85;">${l}</div>
     <div style="font-size:18px;font-weight:800;color:${cor};">${v}</div></div>`).join('');
@@ -13736,21 +13778,23 @@ function osRenderLista(){
 
   const _resumo=document.getElementById('os-lista-resumo');
   if(_resumo){
-    const _tot=os.reduce((s,o)=>s+(parseFloat(String(o.total||0).replace(',','.'))||0),0);
+    // v16.49 — valores s/IVA do motor único (garantias/orçamentos não faturáveis = 0); em curso conta como previsto
+    const _vv=o=>((typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o))?0:window.hgValorOS(o).net);
+    const _tot=os.reduce((s,o)=>s+_vv(o),0);
     // v16.11 — o total exclui canceladas (não são faturação); mostra quantas são
     const _canc=os.filter(o=>o.estado==='cancelada');
-    const _totAtiv=_tot-_canc.reduce((s,o)=>s+(parseFloat(String(o.total||0).replace(',','.'))||0),0);
+    const _totAtiv=_tot-_canc.reduce((s,o)=>s+_vv(o),0);
     const _f=v=>(typeof osFmt==='function'?osFmt(v):v.toFixed(2));
-    const _v=o=>(parseFloat(String(o.total||0).replace(',','.'))||0);
+    const _v=_vv;
     if(fTec){
       // v16.15 — com um técnico escolhido, a receita conta só nas OS em que ele é o 1.º técnico (regra dos relatórios)
       const _ativas=os.filter(o=>o.estado!=='cancelada');
       const _prin=_ativas.filter(o=>window.hgTecReceita(o)===fTec);
       const _sec=_ativas.filter(o=>window.hgTecReceita(o)!==fTec);
       const _sp=_prin.reduce((t,o)=>t+_v(o),0), _ss=_sec.reduce((t,o)=>t+_v(o),0);
-      _resumo.textContent=`${os.length} OS${_canc.length?` (${_canc.length} canceladas)`:''} · Receita dele: ${_prin.length} OS · €${_f(_sp)} c/IVA`+(_sec.length?` · receita de outro técnico: ${_sec.length} OS · €${_f(_ss)}`:'');
+      _resumo.textContent=`${os.length} OS${_canc.length?` (${_canc.length} canceladas)`:''} · Receita dele: ${_prin.length} OS · €${_f(_sp)} s/IVA`+(_sec.length?` · receita de outro técnico: ${_sec.length} OS · €${_f(_ss)}`:'');
     } else {
-      _resumo.textContent=`${os.length} OS${_canc.length?` (${_canc.length} canceladas)`:''} · €${_f(_totAtiv)} c/IVA sem canceladas`;
+      _resumo.textContent=`${os.length} OS${_canc.length?` (${_canc.length} canceladas)`:''} · €${_f(_totAtiv)} s/IVA (concluídas + previsto, sem canceladas/garantias)`;
     }
   }
 }
@@ -16787,7 +16831,7 @@ async function relDiarioResumoTentar(hoje){
 async function relDiarioEnviarResumo(dataStr){
   const ordens=window.DB.ordens||[], clientes=window.DB.clientes||[], servicos=window.DB.servicos||[], users=window.DB.users||[];
   const emp=(typeof getEmpDados==='function')?getEmpDados():{};
-  const v=o=>parseFloat(o.total||o.valorTotal||0)||0;
+  const v=o=>window.hgValorOS(o).net;   // v16.49 s/IVA (motor único)
   const eur=n=>'€'+(parseFloat(n)||0).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2});
   const nf=o=>(typeof osServicoNaoFaturavel==='function'&&osServicoNaoFaturavel(o));
   const lim=new Date(dataStr+'T12:00:00'); lim.setDate(lim.getDate()+7);
@@ -16805,7 +16849,7 @@ async function relDiarioEnviarResumo(dataStr){
   const html='<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"></head><body style="font-family:Segoe UI,Arial,sans-serif;color:#1e293b;max-width:760px;margin:0 auto;padding:16px;">'
     +'<div style="background:#0f2447;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;"><div style="font-size:18px;font-weight:800;">📅 Agendamentos dos próximos 7 dias</div><div style="font-size:13px;opacity:.85;">'+(emp.nome||'HidroGest')+' · '+fdata(dataStr)+' a '+fdata(limStr)+'</div></div>'
     +'<div style="display:flex;gap:10px;padding:14px 0;"><div style="flex:1;background:#eff6ff;border-radius:10px;padding:12px 14px;"><div style="font-size:11px;color:#475569;">Agendamentos</div><div style="font-size:22px;font-weight:800;">'+lista.length+'</div></div>'
-    +'<div style="flex:1;background:#f0fdf4;border-radius:10px;padding:12px 14px;"><div style="font-size:11px;color:#475569;">Faturação prevista (c/ IVA)</div><div style="font-size:22px;font-weight:800;">'+eur(total)+'</div></div></div>'
+    +'<div style="flex:1;background:#f0fdf4;border-radius:10px;padding:12px 14px;"><div style="font-size:11px;color:#475569;">Faturação prevista (s/ IVA)</div><div style="font-size:22px;font-weight:800;">'+eur(total)+'</div></div></div>'
     +'<table style="width:100%;border-collapse:collapse;"><thead><tr><th style="'+th+'">Data</th><th style="'+th+'">OS</th><th style="'+th+'">Cliente</th><th style="'+th+'">Serviço</th><th style="'+th+'">Técnico</th><th style="'+th+'text-align:right;">Valor</th></tr></thead><tbody>'+linhas+'</tbody></table>'
     +'<div style="margin-top:14px;font-size:11px;color:#94a3b8;text-align:center;">Orçamentos/garantias sem fatura não contam no total.</div></body></html>';
   await ejsEnviar('nova',{
@@ -36319,6 +36363,134 @@ window.cliHistoricoImprimir = function(cliId){
   setInterval(()=>{ try{ nav(); vigia(); }catch(e){} },2500);
 })();
 </script>
+<script>
+// v16.49 — CONFERÊNCIA DE VALORES: compara as fontes de receita e de agendamentos e diz onde está qualquer diferença
+(function(){
+  const ADM=['admin','gerente','supervisor'];
+  const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const eur=n=>(parseFloat(n)||0).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+  const fd=d=>String(d||'').slice(0,10).split('-').reverse().join('/');
+  const num=v=>{const n=parseFloat(String(v==null?0:v).replace(',','.'));return isNaN(n)?0:n;};
+  const loc=iso=>{ const d=new Date(iso); if(isNaN(d)) return ''; const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); };
+  const ords=()=>((typeof getVisibleOrdens==='function')?getVisibleOrdens():(window.DB.ordens||[]));
+  const nf=o=>(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o));
+  // auditoria independente (código separado do motor)
+  function auditoria(de,ate){
+    const rec={}; (window.DB.recibos||[]).forEach(r=>{ if(r.osId&&!rec[r.osId]) rec[r.osId]=r; });
+    const m=new Map();
+    ords().forEach(o=>{
+      if(!(o.estado==='concluida'||o.estado==='os_fechada')||nf(o)) return;
+      const d=(o.concluidoEm?loc(o.concluidoEm):'')||String(o.dataFim||o.data||'').slice(0,10);
+      if(!d||d<de||d>ate) return;
+      const r=rec[o.id]; let net=num(o.net)||num(r&&r.net);
+      if(!net){ const t=num(o.total)||num(r&&r.total); if(t) net=t/(1+(num(o.iva)||23)/100); }
+      if(!net) net=num(window.hgNetReserva(o));
+      m.set(o.id,net);
+    });
+    return m;
+  }
+  function conjunto(rows){ const m=new Map(); rows.forEach(r=>{ if(r.cat!=='ec') m.set(r.id||r.osId,r.net); }); return m; }
+  function soma(m){ let t=0; m.forEach(v=>t+=v); return t; }
+  function dif(a,b){ const out=[]; a.forEach((v,k)=>{ if(!b.has(k)) out.push({id:k,v,tipo:'só na 1.ª'}); else if(Math.abs(b.get(k)-v)>0.005) out.push({id:k,v,v2:b.get(k),tipo:'valor diferente'}); }); b.forEach((v,k)=>{ if(!a.has(k)) out.push({id:k,v,tipo:'só na 2.ª'}); }); return out; }
+  const TD='padding:6px 8px;border-bottom:1px solid #e2e8f0;', TH='padding:6px 8px;text-align:left;font-size:11px;color:#64748b;border-bottom:2px solid #cbd5e1;';
+  const ok=b=>b?'<span style="color:#15803d;font-weight:700;">✔ igual</span>':'<span style="color:#b91c1c;font-weight:700;">✖ diferente</span>';
+
+  function conferir(de,ate){
+    const dentro=d=>{ d=String(d||'').slice(0,10); return d&&d>=de&&d<=ate; };
+    const RP=window.hgReceitaPeriodo(dentro);
+    const mot=conjunto(RP.rows.map(r=>({id:r.id,cat:r.cat,net:r.net})));
+    const aud=auditoria(de,ate);
+    const SP=window._hgServicosPorTecnico?window._hgServicosPorTecnico(de,ate,''):{linhas:[]};
+    const rtec=conjunto(SP.linhas.map(l=>({id:l.osId,cat:l.cat,net:l.net})));
+    // mês a mês (como o painel): soma dos meses do período
+    let mensal=0; { let [y,m]=de.slice(0,7).split('-').map(Number); const [yf,mf]=ate.slice(0,7).split('-').map(Number);
+      while(y<yf||(y===yf&&m<=mf)){ const k=y+'-'+String(m).padStart(2,'0'); mensal+=window.hgReceitaPeriodo(d=>{ d=String(d||'').slice(0,10); return d&&d>=de&&d<=ate&&d.slice(0,7)===k; }).T.fat; m++; if(m>12){m=1;y++;} } }
+    const porTec=Object.values(RP.por).reduce((t,x)=>t+x.fat,0);
+    const porSrv=Object.values(RP.bySrv).reduce((t,x)=>t+x.net,0);
+    const fontes=[
+      ['Painel · Relatórios financeiros · Email (motor único)',soma(mot)],
+      ['Receita por técnico (relatório impresso)',soma(rtec)],
+      ['Soma por técnico (gráfico "Receita por técnico")',porTec],
+      ['Soma por serviço',porSrv],
+      ['Soma mês a mês (gráfico do painel)',mensal],
+      ['Auditoria independente (OS a OS, a partir dos dados)',soma(aud)],
+    ];
+    const ref=fontes[0][1];
+    let h='<h3 style="margin:14px 0 6px;">1. Receita — OS concluídas, s/IVA, pela data de fim ('+fd(de)+' a '+fd(ate)+')</h3>'
+      +'<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="'+TH+'">Fonte</th><th style="'+TH+'text-align:right;">Valor</th><th style="'+TH+'">Estado</th></tr></thead><tbody>'
+      +fontes.map(f=>'<tr><td style="'+TD+'">'+esc(f[0])+'</td><td style="'+TD+'text-align:right;white-space:nowrap;">'+eur(f[1])+'</td><td style="'+TD+'">'+ok(Math.abs(f[1]-ref)<0.01)+'</td></tr>').join('')+'</tbody></table>';
+    // diferenças OS a OS
+    const blocos=[['Receita por técnico × motor',dif(mot,rtec)],['Auditoria × motor',dif(mot,aud)]];
+    let temDif=false;
+    blocos.forEach(([t,d])=>{ if(!d.length) return; temDif=true;
+      h+='<div style="margin-top:10px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px;font-size:12.5px;"><b>⚠️ '+t+': '+d.length+' OS diferentes</b><table style="width:100%;margin-top:6px;border-collapse:collapse;">'
+        +d.map(x=>'<tr><td style="'+TD+'">'+esc(x.id)+'</td><td style="'+TD+'">'+x.tipo+'</td><td style="'+TD+'text-align:right;">'+eur(x.v)+(x.v2!=null?' → '+eur(x.v2):'')+'</td></tr>').join('')+'</table></div>'; });
+    if(!temDif && fontes.every(f=>Math.abs(f[1]-ref)<0.01)) h+='<div style="margin-top:8px;color:#15803d;font-weight:700;">✔ Todas as fontes de receita coincidem: '+eur(ref)+' ('+mot.size+' OS)</div>';
+    else if(!temDif) h+='<div style="margin-top:8px;color:#b91c1c;font-weight:700;">✖ Há fontes com total diferente mas sem OS em falta: o desvio vem de arredondamento ou de uma OS com valor 0 em alguma fonte.</div>';
+
+    // 2. agendamentos
+    const A=window.hgAgendamentos(de,ate), C=A.C;
+    const lista=ords().filter(o=>{ const d=String(o.data||'').slice(0,10); return d&&d>=de&&d<=ate; });
+    const somaCat=C.concluida.n+C.agendada.n+C.em_curso.n+C.naofat.n+C.cancelada.n;
+    const NM={concluida:'Concluídas',agendada:'Agendadas (por fazer)',em_curso:'Em curso',naofat:'Garantias / orçamentos (sem fatura)',cancelada:'Canceladas / perdidas'};
+    h+='<h3 style="margin:18px 0 6px;">2. Agendamentos — por data de agendamento</h3>'
+      +'<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="'+TH+'">Categoria</th><th style="'+TH+'text-align:right;">Nº OS</th><th style="'+TH+'text-align:right;">S/ IVA</th><th style="'+TH+'text-align:right;">C/ IVA</th></tr></thead><tbody>'
+      +Object.keys(NM).map(k=>'<tr><td style="'+TD+'">'+NM[k]+'</td><td style="'+TD+'text-align:right;">'+C[k].n+'</td><td style="'+TD+'text-align:right;">'+(k==='naofat'||k==='cancelada'?'—':eur(C[k].net))+'</td><td style="'+TD+'text-align:right;">'+(k==='naofat'||k==='cancelada'?'—':eur(C[k].total))+'</td></tr>').join('')
+      +'<tr style="font-weight:700;"><td style="'+TD+'">Total de OS no período</td><td style="'+TD+'text-align:right;">'+somaCat+'</td><td colspan="2" style="'+TD+'">Lista de OS: '+lista.length+' · '+ok(somaCat===lista.length)+'</td></tr>'
+      +'<tr style="color:#1d4ed8;"><td style="'+TD+'">Previsto (agendadas + em curso)</td><td style="'+TD+'text-align:right;">'+A.prev.n+'</td><td style="'+TD+'text-align:right;">'+eur(A.prev.net)+'</td><td style="'+TD+'text-align:right;">'+eur(A.prev.total)+'</td></tr></tbody></table>';
+    // concluídas por data de agendamento vs data de fim
+    const noutroPer=RP.rows.filter(r=>{ const o=ords().find(x=>x.id===r.id); return o && r.cat!=='ec' && !(String(o.data||'').slice(0,10)>=de&&String(o.data||'').slice(0,10)<=ate); });
+    const foraPer=C.concluida.n-RP.rows.filter(r=>r.cat!=='ec'&&(()=>{ const o=ords().find(x=>x.id===r.id); const d=String(o.data||'').slice(0,10); return d>=de&&d<=ate; })()).length;
+    if(noutroPer.length||foraPer>0) h+='<div style="margin-top:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;font-size:12.5px;"><b>ℹ️ Por que "Concluídas" nos agendamentos pode diferir da receita:</b> a receita conta pela data em que o trabalho TERMINOU, os agendamentos pela data marcada.'
+      +(noutroPer.length?'<br>Entram na receita deste período, mas foram agendadas antes: '+noutroPer.map(r=>esc(r.id)+' ('+eur(r.net)+')').join(', '):'')
+      +(foraPer>0?'<br>Agendadas neste período e concluídas depois: '+foraPer+' OS (contam na receita do mês em que terminarem).':'')+'</div>';
+    const atrasadas=lista.filter(o=>o.estado==='agendada'&&String(o.data).slice(0,10)<loc(new Date().toISOString()));
+    if(atrasadas.length) h+='<div style="margin-top:8px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px;font-size:12.5px;"><b>⚠️ '+atrasadas.length+' OS ainda "agendadas" com data já passada</b> (nem feitas nem canceladas): '+atrasadas.slice(0,15).map(o=>esc(o.id)+' '+fd(o.data)).join(', ')+'</div>';
+
+    // 3. qualidade dos dados
+    const rec={}; (window.DB.recibos||[]).forEach(r=>{ if(r.osId&&!rec[r.osId]) rec[r.osId]=r; });
+    const av=[]; const ids={}; (window.DB.ordens||[]).forEach(o=>{ ids[o.id]=(ids[o.id]||0)+1; });
+    lista.forEach(o=>{
+      if(ids[o.id]>1) av.push([o.id,'OS duplicada na base de dados']);
+    });
+    RP.rows.forEach(r=>{
+      const o=ords().find(x=>x.id===r.id); if(!o) return; const rc=rec[o.id];
+      if(r.cat!=='ec' && !r.net) av.push([o.id,'Concluída sem valor (conta 0 €)']);
+      if(r.origem==='total÷IVA'||r.origem==='reserva') av.push([o.id,'Valor s/IVA calculado a partir de '+(r.origem==='reserva'?'reserva':'total c/IVA')+' (OS sem valor líquido gravado)']);
+      if(rc && num(o.net) && num(rc.net) && Math.abs(num(o.net)-num(rc.net))>0.01) av.push([o.id,'Valor da OS ('+eur(o.net)+') ≠ valor do recibo ('+eur(rc.net)+')']);
+      if(r.cat!=='ec' && !o.concluidoEm) av.push([o.id,'Sem data de fecho gravada: usada a data de agendamento']);
+      if((o.tecnicos||[]).length>1) av.push([o.id,'2 técnicos: a receita conta só para '+esc(((window.DB.users||[]).find(u=>u.id===r.tecId)||{}).name||r.tecId)]);
+      if(r.tecId==='__sem__') av.push([o.id,'Sem técnico atribuído']);
+    });
+    (window.DB.recibos||[]).filter(r=>r.status==='paid'&&r.osId&&!(window.DB.ordens||[]).some(o=>o.id===r.osId)).forEach(r=>av.push([r.osId,'Recibo pago sem OS correspondente']));
+    h+='<h3 style="margin:18px 0 6px;">3. Dados que podem explicar diferenças ('+av.length+')</h3>'
+      +(av.length?'<table style="width:100%;border-collapse:collapse;font-size:12.5px;">'+av.map(a=>'<tr><td style="'+TD+'font-family:monospace;">'+esc(a[0])+'</td><td style="'+TD+'">'+a[1]+'</td></tr>').join('')+'</table>':'<div style="color:#15803d;">✔ Sem anomalias nos dados.</div>')
+      +'<div style="margin-top:12px;font-size:11.5px;color:#64748b;line-height:1.5;">Regras: receita = OS concluídas, s/IVA, pela data em que o trabalho terminou; em curso aparece sem valor; garantias/orçamentos e canceladas não contam; cada OS pertence a um só técnico. "Recebido" (dinheiro) é outra medida: depende da data de pagamento.</div>';
+    return h;
+  }
+  window.hgConferenciaAbrir=function(){
+    const old=document.getElementById('hg-conf'); if(old) old.remove();
+    const hoje=loc(new Date().toISOString()); const ini=hoje.slice(0,8)+'01';
+    const ov=document.createElement('div'); ov.id='hg-conf';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:100000;overflow:auto;padding:12px;font-family:Arial,sans-serif;';
+    ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:760px;margin:0 auto;padding:16px;">'
+      +'<div style="display:flex;align-items:center;gap:8px;"><h2 style="margin:0;font-size:18px;flex:1;">🧮 Conferência de valores</h2><button onclick="document.getElementById(\'hg-conf\').remove()" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;">Fechar</button></div>'
+      +'<div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap;align-items:end;"><label style="font-size:12px;">De<br><input type="date" id="hgcf-de" value="'+ini+'" style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;"></label><label style="font-size:12px;">Até<br><input type="date" id="hgcf-ate" value="'+hoje+'" style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;"></label><button id="hgcf-go" style="padding:10px 16px;border:0;background:#0f2447;color:#fff;border-radius:8px;font-weight:700;">Conferir</button></div>'
+      +'<div id="hgcf-out" style="font-size:13px;"></div></div>';
+    document.body.appendChild(ov);
+    const go=()=>{ const de=document.getElementById('hgcf-de').value, ate=document.getElementById('hgcf-ate').value; if(!de||!ate||ate<de){ alert('Escolha um período válido.'); return; }
+      try{ document.getElementById('hgcf-out').innerHTML=conferir(de,ate); }catch(e){ document.getElementById('hgcf-out').textContent='Erro: '+e.message; } };
+    document.getElementById('hgcf-go').onclick=go; go();
+  };
+  window.hgConferirPeriodo=conferir;
+  // menu lateral (só administração)
+  setInterval(()=>{ try{
+    const u=window.currentUser, n=document.getElementById('main-nav'); if(!u||!n||!ADM.includes(u.role)||document.getElementById('ni-conf')) return;
+    const el=document.createElement('div'); el.className='ni'; el.id='ni-conf'; el.innerHTML='<span class="ico">🧮</span> Conferência de valores';
+    el.onclick=()=>{ try{ if(typeof closeSidebar==='function') closeSidebar(); }catch(e){} window.hgConferenciaAbrir(); }; n.appendChild(el);
+  }catch(e){} },2500);
+})();
+</script>
 <!-- v16.49 — Horas trabalhadas, data fim do trabalho e "trabalho não executado" -->
 <script>
 (function(){
@@ -36811,6 +36983,7 @@ window.cliHistoricoImprimir = function(cliId){
     const ov = document.getElementById('rcb-ov'); if (ov) ov.remove();
   }
   window._rcbGerar = gerar;
+  window._hgServicosPorTecnico = servicosPorTecnico;   // v16.49 usado pela Conferência de valores
 
   window.recebimentosAbrir = function () {
     if (typeof closeSidebar === 'function') { try { closeSidebar(); } catch (e) {} }

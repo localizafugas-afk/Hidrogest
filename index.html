@@ -2,6 +2,10 @@
 <html lang="pt">
 <head>
 <script>
+// v16.49 — Relatório entregue depois de 4 dias não entra no cálculo (prazo 2→4 dias), com aviso ao técnico; ecrã do técnico sem a palavra 'comissão' (Meu desempenho).
+// v16.49 — Técnico: resumo diário (1.º acesso) dos seus relatórios em aberto / para validar.
+// v16.49 — Mensagens admin↔técnicos (menu 💬) com aviso de leitura; resumo diário de relatórios também para Aldo/Ronaldo.
+// v16.49 — Trabalho não executado (técnico marca, sem tempo; admin define valor e encerra); receita por técnico pela DATA FIM do trabalho, em curso sem valor, horas sem pausas; relatório novo (mês a mês, por serviço, alertas, conferência, CSV).
 // v16.48 — Comissão: deteção (fuga/infiltração) sempre 5%, mesmo com valor fixo.
 // v16.47 — Comissão: 2% só em recuperação de tubagem (CIPP/epóxi/reabilitação) e impermeabilização; deteção de infiltração e restantes serviços passam a 5% (+10% sábado na deteção).
 // v16.38 — Relatório do formulário novo: layout 'Peritagem Não Destrutiva' (cabeçalho azul, secções numeradas, testes por zona 🔴🟢⚪, fotos com local/descrição, termos no fim).
@@ -1717,10 +1721,10 @@ tr:hover td{background:rgba(37,99,235,.03);}
       <div style="padding:20px;color:var(--text3);font-size:13px;">As comissões estão agora em <b>Relatórios → 💎 Comissões</b>.</div>
     </div>
 
-    <!-- MINHA COMISSÃO (técnico) -->
+    <!-- MEU DESEMPENHO (técnico) -->
     <div class="page" id="page-minha-comissao">
       <div class="sh">
-        <div class="sh-title">💎 Minha Comissão</div>
+        <div class="sh-title">📊 Meu desempenho</div>
         <div style="display:flex;align-items:center;gap:10px;">
           <button class="btn btn-ghost btn-sm" onclick="_minhaCommMudarMes(-1)">‹</button>
           <span id="minha-comm-periodo" style="font-weight:700;font-size:13px;min-width:90px;text-align:center;"></span>
@@ -4863,7 +4867,7 @@ function roleColor(r){return{admin:'var(--accent)',supervisor:'var(--green)',tec
 // ──────────────────────────────────────────────────────────────
 function rpPendentesCount(){
   try{
-    const concluidas=(window.DB.ordens||[]).filter(o=>o.estado==='concluida' && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)));
+    const concluidas=(window.DB.ordens||[]).filter(o=>o.estado==='concluida' && !o.naoExecutada && !(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)));
     return concluidas.filter(os=>{
       const rel=(window.DB.relatorios_pesquisa||[]).find(x=>x.id===os.id);
       if(typeof relatorioFeito==='function' ? relatorioFeito(rel) : rel?.estado==='enviado') return false; // v15.72 fonte única de verdade
@@ -4895,7 +4899,7 @@ function renderSidebar(){
     nav+=`<div class="ni" data-page="relat-pesquisa" onclick="navigate('relat-pesquisa',this)"><span class="ico">📄</span> Relatórios OS${relPendTec>0?`<span class="nb">${relPendTec}</span>`:''}</div>`;
     const despPendTec=getVisibleDespesas().filter(d=>!d._eliminado && d.status!=='eliminado' && !d._arquivado && !d.adminVerificado).length;
     nav+=`<div class="ni" data-page="tec-despesas" onclick="navigate('tec-despesas',this)"><span class="ico">🧾</span> Despesas${despPendTec>0?`<span class="nb">${despPendTec}</span>`:''}</div>`;
-    nav+=`<div class="ni" data-page="minha-comissao" onclick="navigate('minha-comissao',this)"><span class="ico">💎</span> Comissão</div>`;
+    nav+=`<div class="ni" data-page="minha-comissao" onclick="navigate('minha-comissao',this)"><span class="ico">📊</span> Meu desempenho</div>`;
   }
   // Comercial, gerente, admin
   if(r==='comercial'||r==='gerente'||r==='admin'||r==='supervisor'){
@@ -5039,7 +5043,7 @@ function navigate(page,el){
   const titles={
     dashboard:'Dashboard',recebimentos:'Recebimentos',despesas:'Despesas',
     funcionarios:'Funcionários',comissoes:'Comissões',relatorios:'Relatórios',utilizadores:'Utilizadores',
-    'minha-comissao':'💎 Minha Comissão',
+    'minha-comissao':'📊 Meu desempenho',
     'agenda-os':'Agenda de OS','lista-os':'Lista de OS','clientes-os':'Clientes','prop-calendario':'Propostas',
     'minhas-os':'Minhas Ordens','servicos-cfg':'Serviços e Preços',
     'tec-despesas':'Minhas Despesas',
@@ -7135,7 +7139,7 @@ window._commSetFiltro=_commSetFiltro;
 //  1) A OS tem de ter sido ABERTA para a realização do trabalho ("Iniciar trabalho")
 //  2) O relatório tem de estar concluído e disponibilizado à administração até 2 dias após o trabalho
 //  Recuperação/reabilitação de tubagem (CIPP, epóxi ou outra) entra no cálculo como qualquer outro trabalho.
-window.HG_COMISSAO_PRAZO_REL_DIAS = 2;
+window.HG_COMISSAO_PRAZO_REL_DIAS = 4;
 window.hgRelDisponibilizadoEm = function(o){
   const rel=((window.DB&&window.DB.relatorios_pesquisa)||[]).find(r=>r.id===(o&&o.id));
   if(!rel) return null;
@@ -7334,7 +7338,37 @@ function renderMinhaComissao(){
       <div class="comm-metric"><div class="cm-label">Comissão</div><div class="cm-val" style="color:var(--green)">€${fmt(c.total)}</div></div>
     </div>
     ${_commTabelaOS(c)}
-  </div>`;
+  </div>` + hgMeusRelatoriosPrazoHtml(window.currentUser.id, _minhaCommPeriodo);
+  body.innerHTML = body.innerHTML.replace(/Comiss(ão|ões)/g,'Resultado').replace(/comiss(ão|ões)/g,'resultado').replace(/💎/g,'📊');
+}
+// v16.49 — técnico: relatórios com prazo de 4 dias (só as suas OS) + OS que ficaram de fora e porquê
+function hgMeusRelatoriosPrazoHtml(uid, mes){
+  const dias=window.HG_COMISSAO_PRAZO_REL_DIAS||4, hoje=new Date(); hoje.setHours(0,0,0,0);
+  const fmtD=d=>d.split('-').reverse().join('/');
+  const minhas=(window.DB.ordens||[]).filter(o=>{
+    if(String(o.data||'').slice(0,7)!==mes) return false;
+    try{ return window.hgTecReceita(o,'__sem__')===uid; }catch(e){ return false; }
+  });
+  const aEntregar=[];
+  minhas.forEach(o=>{
+    if(!(o.estado==='concluida'||o.estado==='os_fechada') || o.naoExecutada) return;
+    if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;
+    if(window.hgRelDisponibilizadoEm(o)!==null) return;
+    const lim=new Date(String(o.data).slice(0,10)+'T00:00:00'); lim.setDate(lim.getDate()+dias);
+    const falta=Math.round((lim-hoje)/86400000);
+    aEntregar.push({id:o.id,data:String(o.data).slice(0,10),falta});
+  });
+  let ex=[]; try{ ex=hgComissaoExcluidas(mes,{}).filter(e=>e.owner===uid && !/Ainda não concluída/.test(e.motivo)); }catch(e){}
+  const td='padding:6px 4px;border-bottom:1px solid #f1f5f9;vertical-align:top;';
+  let h='';
+  if(aEntregar.length) h+=`<div style="margin-top:12px;background:#fff7ed;border:1.5px solid #fed7aa;border-radius:12px;padding:12px;font-size:13px;color:#9a3412;">
+    <div style="font-weight:800;margin-bottom:4px;">📝 Relatórios por entregar</div>
+    <div style="font-size:12px;margin-bottom:6px;">Relatório entregue depois de ${dias} dias do trabalho <b>não entra</b> no resultado do mês.</div>
+    ${aEntregar.map(r=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid #fed7aa;"><span>${_commEsc(r.id)} · ${fmtD(r.data)}</span><b style="color:${r.falta<0?'#b91c1c':r.falta<=1?'#c2410c':'#15803d'}">${r.falta<0?'prazo ultrapassado':r.falta===0?'entregar hoje':'faltam '+r.falta+' dia'+(r.falta>1?'s':'')}</b></div>`).join('')}</div>`;
+  if(ex.length) h+=`<div style="margin-top:12px;background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:12px;font-size:12.5px;">
+    <div style="font-weight:800;margin-bottom:4px;">⚠️ ${ex.length} OS que não entraram no resultado do mês</div>
+    <table style="width:100%;border-collapse:collapse;"><tbody>${ex.map(e=>`<tr><td style="${td}">${_commEsc(e.id)}<br><span style="color:#64748b;">${fmtD(e.data)}</span></td><td style="${td}">${_commEsc(e.cliente)}</td><td style="${td}color:#92400e;">${_commEsc(e.motivo)}</td></tr>`).join('')}</tbody></table></div>`;
+  return h;
 }
 
 // ── Ecrã do admin: todos os técnicos ──
@@ -7778,6 +7812,7 @@ window.hgTecReceita = function(o, fallbackId){
   }
   return dono;
 };
+// v16.49 — passa a usar a DATA FIM do trabalho; em curso sem valor.
 // v16.20 — FATURAÇÃO do período (mesma base de "Receita por técnico"): OS concluídas + em curso, por data de agendamento,
 // sem garantias/orçamentos nem canceladas; valores sem IVA; cada OS pertence a UM técnico (hgTecReceita).
 window.hgReceitaPeriodo = function(dentro){
@@ -7787,9 +7822,10 @@ window.hgReceitaPeriodo = function(dentro){
   const ordens=(typeof getVisibleOrdens==='function')?(getVisibleOrdens()||[]):(window.DB.ordens||[]);
   const por={}, T={n:0,fat:0,rec:0,ar:0,ec:0,horas:0};
   ordens.forEach(o=>{
-    if(!dentro(o.data)) return;
-    if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;
     const concl=(o.estado==='concluida'||o.estado==='os_fechada');
+    // v16.49 — concluídas contam pela DATA FIM do trabalho; em curso só contam como "em curso" (sem valor)
+    if(!dentro(concl?(window.hgDataFimOS(o)||o.data):o.data)) return;
+    if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;
     if(!concl && o.estado!=='em_curso') return;
     const rc=reciboDe[o.id];
     let net=num(o.net)||num(rc&&rc.net);
@@ -7799,7 +7835,8 @@ window.hgReceitaPeriodo = function(dentro){
     const id=window.hgTecReceita(o,(rc&&rc.techId)||'__sem__');
     const nome=id==='__sem__'?'Sem técnico':((users.find(u=>u.id===id)||{}).name||id);
     const x=por[id]||(por[id]={id,nome,n:0,fat:0,rec:0,ar:0,ec:0});
-    const cat=!concl?'ec':(pago?'rec':'ar');
+    if(!concl){ x.nec=(x.nec||0)+1; T.nec=(T.nec||0)+1; return; }   // em curso: sem valor
+    const cat=pago?'rec':'ar';
     x.n++; x.fat+=net; x[cat]+=net; T.n++; T.fat+=net; T[cat]+=net;
   });
   return {por,T};
@@ -23242,6 +23279,7 @@ function rpDiasParaEnvio(os){
 }
 
 function rpEstadoRelatorio(os){
+  if(os && os.naoExecutada) return 'enviado'; // v16.49 — trabalho não executado: não exige relatório
   const rel = (window.DB.relatorios_pesquisa||[]).find(x=>x.id===os.id);
   // OS ainda não realizadas (agendadas ou em curso) → "a_realizar"
   if(os.estado==='agendada' || os.estado==='em_curso'){
@@ -36092,6 +36130,320 @@ window.cliHistoricoImprimir = function(cliId){
 
 </script>
 
+<script>
+// v16.49 — o técnico nunca vê a palavra "comissão" (troca no ecrã; os dados e regras mantêm-se)
+(function(){
+  const R=t=>t.replace(/Comiss(ão|ões)/g,'Resultado').replace(/comiss(ão|ões)/g,'resultado').replace(/COMISS(ÃO|ÕES)/g,'RESULTADO');
+  function aplica(root){
+    if(!(window.currentUser&&window.currentUser.role==='tecnico')) return;
+    const w=document.createTreeWalker(root||document.body,NodeFilter.SHOW_TEXT,null);
+    let n; while((n=w.nextNode())){ if(/comiss/i.test(n.nodeValue)) n.nodeValue=R(n.nodeValue); }
+    (root||document.body).querySelectorAll&&(root||document.body).querySelectorAll('[title],[placeholder]').forEach(e=>{
+      ['title','placeholder'].forEach(a=>{ const v=e.getAttribute(a); if(v&&/comiss/i.test(v)) e.setAttribute(a,R(v)); }); });
+  }
+  let t=null;
+  new MutationObserver(()=>{ if(t) return; t=setTimeout(()=>{ t=null; try{ aplica(); }catch(e){} },200); }).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+  const _al=window.alert; window.alert=function(m){ return _al.call(window, (window.currentUser&&window.currentUser.role==='tecnico')?R(String(m)):m); };
+})();
+</script>
+<script>
+// v16.49 — Técnico: no 1.º acesso de cada dia, resumo dos SEUS relatórios (em aberto / para validar)
+(function(){
+  function hojeISO(){ const d=new Date(),p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+  function contar(){
+    const u=window.currentUser; const hoje=new Date(); hoje.setHours(0,0,0,0);
+    const prazo=window.HG_COMISSAO_PRAZO_REL_DIAS||4;
+    const minhas=((typeof getVisibleOrdens==='function')?getVisibleOrdens():(window.DB.ordens||[])).filter(o=>{
+      if(!(o.estado==='concluida'||o.estado==='os_fechada') || o.naoExecutada) return false;
+      if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return false;
+      if(String(o.data||'').slice(0,10)<(window.HG_OS_CORTE||'2026-10-01')) return false;
+      try{ return window.hgTecReceita(o,'__sem__')===u.id || (u.role!=='tecnico' && (o.tecnicos||[]).includes(u.id)); }catch(e){ return false; }
+    });
+    let abertos=0, validar=0, atrasados=0;
+    minhas.forEach(o=>{
+      const est=(typeof rpEstadoRelatorio==='function')?rpEstadoRelatorio(o):'pendente';
+      if(est==='enviado') return;
+      if(est==='pronto'){ validar++; return; }
+      abertos++;
+      const lim=new Date(String(o.data).slice(0,10)+'T00:00:00'); lim.setDate(lim.getDate()+prazo);
+      if(lim<hoje) atrasados++;
+    });
+    return {abertos,validar,atrasados};
+  }
+  function mostrar(c){
+    const ov=document.createElement('div'); ov.id='hg-resumo-rel';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;z-index:100001;padding:16px;';
+    const cx=(n,l,cor)=>'<div style="flex:1;background:'+cor[0]+';border-radius:12px;padding:14px 8px;text-align:center;"><div style="font-size:30px;font-weight:800;color:'+cor[1]+';">'+n+'</div><div style="font-size:12px;color:'+cor[1]+';">'+l+'</div></div>';
+    ov.innerHTML='<div style="background:#fff;border-radius:16px;padding:20px;width:min(380px,100%);font-family:Arial,sans-serif;">'
+      +'<div style="font-size:17px;font-weight:800;margin-bottom:4px;">📝 Os seus relatórios</div>'
+      +'<div style="font-size:12.5px;color:#64748b;margin-bottom:14px;">Bom dia, '+String(window.currentUser.name||'').split(' ')[0]+'. Ponto de situação de hoje:</div>'
+      +'<div style="display:flex;gap:10px;">'+cx(c.abertos,'em aberto',['#fff7ed','#c2410c'])+cx(c.validar,'para validar',['#eff6ff','#1d4ed8'])+'</div>'
+      +(c.atrasados?'<div style="margin-top:10px;font-size:12.5px;color:#b91c1c;font-weight:700;">⚠️ '+c.atrasados+' fora do prazo de '+(window.HG_COMISSAO_PRAZO_REL_DIAS||4)+' dias</div>':'')
+      +'<div style="font-size:11.5px;color:#64748b;margin-top:10px;">Em aberto = falta preencher/concluir o relatório. Para validar = já preenchido, a aguardar validação e envio.</div>'
+      +'<div style="display:flex;gap:10px;margin-top:16px;"><button id="hg-rr-f" style="flex:1;padding:12px;border:1px solid #cbd5e1;background:#fff;border-radius:10px;font-size:14px;">Fechar</button>'
+      +'<button id="hg-rr-v" style="flex:1;padding:12px;border:0;background:#0f2447;color:#fff;border-radius:10px;font-size:14px;font-weight:700;">Ver relatórios</button></div></div>';
+    document.body.appendChild(ov);
+    document.getElementById('hg-rr-f').onclick=()=>ov.remove();
+    document.getElementById('hg-rr-v').onclick=()=>{ ov.remove(); try{ navigate('relat-pesquisa'); }catch(e){} };
+  }
+  let feito=false, tent=0;
+  const iv=setInterval(()=>{
+    if(feito||++tent>120){ clearInterval(iv); return; }
+    const u=window.currentUser;
+    if(!u) return;
+    if(!(window.DB&&(window.DB.ordens||[]).length&&window.DB.relatorios_pesquisa)) return;
+    feito=true; clearInterval(iv);
+    const k='hg_resumo_rel_'+u.id, h=hojeISO();
+    try{ if(localStorage.getItem(k)===h) return; localStorage.setItem(k,h); }catch(e){}
+    const c=contar();
+    if(c.abertos||c.validar) setTimeout(()=>mostrar(c),800);
+  },1500);
+})();
+</script>
+<script>
+// v16.49 — Mensagens entre administração e técnicos (aviso à administração quando o técnico abre a mensagem)
+(function(){
+  const ADM=['admin','gerente','supervisor'];
+  const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const me=()=>window.currentUser, isAdm=()=>!!(me()&&ADM.includes(me().role));
+  const all=()=>((window.DB&&window.DB.mensagens_internas)||[]).filter(m=>m.tipo==='chat');
+  const deste=()=>isAdm()?all():all().filter(m=>m.threadId===me().id);
+  const porLer=()=>isAdm()?all().filter(m=>m.deRole==='tecnico'&&!m.lidoEm):deste().filter(m=>m.deRole==='adm'&&!m.lidoEm);
+  const hhmm=iso=>{ const d=new Date(iso); return isNaN(d)?'':String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+  const nomeTec=id=>((window.DB.users||[]).find(u=>u.id===id)||{}).name||id;
+  let thread=null, ultimaHash='';
+  function aviso(txt){
+    const d=document.createElement('div');
+    d.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:100003;background:#0f2447;color:#fff;padding:11px 16px;border-radius:12px;font:14px Arial;box-shadow:0 6px 24px rgba(0,0,0,.35);max-width:92vw;cursor:pointer;';
+    d.textContent=txt; d.onclick=()=>{ d.remove(); abrir(); }; document.body.appendChild(d); setTimeout(()=>d.remove(),7000);
+    try{ if(navigator.vibrate) navigator.vibrate(120); }catch(e){}
+  }
+  async function enviarPara(tid,texto){
+    const id='chat_'+Date.now()+'_'+Math.random().toString(36).slice(2,6);
+    const msg={id,tipo:'chat',threadId:tid,de:me().id,deNome:me().name,deRole:isAdm()?'adm':'tecnico',texto,criadoEm:new Date().toISOString(),lidoEm:null,arquivado:false};
+    await window.fsSetMerge('mensagens_internas',id,msg);
+    (window.DB.mensagens_internas=window.DB.mensagens_internas||[]).push({_firebaseId:id,...msg});
+  }
+  async function enviar(){
+    const ta=document.getElementById('hgc-txt'); const t=(ta&&ta.value||'').trim(); if(!t) return;
+    ta.disabled=true;
+    try{
+      if(isAdm() && thread==='__todos__'){ for(const u of (window.DB.users||[]).filter(u=>u.role==='tecnico')) await enviarPara(u.id,t); }
+      else await enviarPara(isAdm()?thread:me().id,t);
+      ta.value='';
+    }catch(e){ alert('Não foi possível enviar: '+(e.message||'sem ligação')); }
+    ta.disabled=false; ultimaHash=''; desenhar(true);
+    if(thread==='__todos__'){ thread=null; ultimaHash=''; desenhar(true); }
+  }
+  async function marcarLidas(){
+    const alvo=porLer().filter(m=>!isAdm()||m.threadId===thread);
+    const agora=new Date().toISOString();
+    for(const m of alvo){
+      m.lidoEm=agora; m.lidoPor=me().id; m.lidoPorNome=me().name;
+      try{ await window.fsSetMerge('mensagens_internas',m._firebaseId||m.id,{lidoEm:agora,lidoPor:me().id,lidoPorNome:me().name}); }catch(e){ m.lidoEm=null; }
+    }
+  }
+  function corpo(){
+    if(isAdm() && !thread){
+      const tecs=(window.DB.users||[]).filter(u=>u.role==='tecnico').sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+      const lin=tecs.map(u=>{ const ms=all().filter(m=>m.threadId===u.id).sort((a,b)=>String(a.criadoEm).localeCompare(String(b.criadoEm))); const n=ms.filter(m=>m.deRole==='tecnico'&&!m.lidoEm).length; const l=ms[ms.length-1];
+        return '<div data-t="'+esc(u.id)+'" style="padding:12px 14px;border-bottom:1px solid #e2e8f0;display:flex;gap:10px;align-items:center;cursor:pointer;"><div style="flex:1;min-width:0;"><div style="font-weight:700;">'+esc(u.name)+'</div><div style="font-size:12px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(l?esc((l.deRole==='adm'?'Você: ':'')+l.texto):'Sem mensagens')+'</div></div>'+(n?'<span style="background:#dc2626;color:#fff;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:700;">'+n+'</span>':'')+'</div>'; }).join('');
+      return '<div data-t="__todos__" style="padding:12px 14px;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer;border-bottom:1px solid #bfdbfe;">📢 Enviar a todos os técnicos</div>'+lin;
+    }
+    const tid=isAdm()?thread:me().id;
+    if(tid==='__todos__') return '<div style="padding:14px;color:#64748b;font-size:13px;">A mensagem será enviada individualmente a cada técnico e verá quem a leu.</div>';
+    const ms=all().filter(m=>m.threadId===tid).sort((a,b)=>String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    if(!ms.length) return '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px;">Sem mensagens. Escreva a primeira.</div>';
+    return '<div style="padding:12px;display:flex;flex-direction:column;gap:8px;">'+ms.map(m=>{
+      const meu=isAdm()?m.deRole==='adm':m.deRole==='tecnico';
+      return '<div style="align-self:'+(meu?'flex-end':'flex-start')+';max-width:82%;background:'+(meu?'#dbeafe':'#f1f5f9')+';border-radius:12px;padding:8px 11px;font-size:14px;white-space:pre-wrap;word-break:break-word;">'
+        +(!meu?'<div style="font-size:11px;font-weight:700;color:#475569;">'+esc(m.deNome||'')+'</div>':'')+esc(m.texto)
+        +'<div style="font-size:10.5px;color:#64748b;text-align:right;margin-top:2px;">'+hhmm(m.criadoEm)+(meu?(m.lidoEm?' · <span style="color:#15803d;">✓✓ lida '+hhmm(m.lidoEm)+(isAdm()&&m.lidoPorNome?' ('+esc(m.lidoPorNome)+')':'')+'</span>':' · ✓ enviada'):'')+'</div></div>';
+    }).join('')+'</div>';
+  }
+  function desenhar(forca){
+    const ov=document.getElementById('hg-chat'); if(!ov) return;
+    const tid=isAdm()?thread:me().id;
+    const h=JSON.stringify([thread,all().filter(m=>!tid||tid==='__todos__'||m.threadId===tid).map(m=>[m.id,m.lidoEm])]);
+    if(!forca&&h===ultimaHash) return; ultimaHash=h;
+    const tit=isAdm()?(thread?(thread==='__todos__'?'Enviar a todos':nomeTec(thread)):'Mensagens'):'Mensagens da administração';
+    const box=document.getElementById('hgc-body'); const antes=box?box.scrollHeight-box.scrollTop-box.clientHeight:0;
+    document.getElementById('hgc-tit').textContent=tit;
+    document.getElementById('hgc-back').style.visibility=(isAdm()&&thread)?'visible':'hidden';
+    document.getElementById('hgc-comp').style.display=(tid?'flex':'none');
+    document.getElementById('hgc-body').innerHTML=corpo();
+    document.querySelectorAll('#hgc-body [data-t]').forEach(e=>e.onclick=()=>{ thread=e.dataset.t; ultimaHash=''; desenhar(true); marcarLidas(); });
+    if(box){ box.scrollTop=box.scrollHeight-box.clientHeight-(forca?0:antes); }
+  }
+  function abrir(){
+    if(!me()) return; if(document.getElementById('hg-chat')) return;
+    thread=null; ultimaHash='';
+    const ov=document.createElement('div'); ov.id='hg-chat';
+    ov.style.cssText='position:fixed;inset:0;z-index:100002;background:#fff;display:flex;flex-direction:column;font-family:Arial,sans-serif;';
+    ov.innerHTML='<div style="display:flex;align-items:center;gap:8px;padding:12px 14px;background:#0f2447;color:#fff;"><button id="hgc-back" style="background:none;border:0;color:#fff;font-size:20px;visibility:hidden;">←</button><div id="hgc-tit" style="flex:1;font-weight:700;font-size:16px;"></div><button id="hgc-x" style="background:none;border:0;color:#fff;font-size:22px;">✕</button></div>'
+      +'<div id="hgc-body" style="flex:1;overflow-y:auto;"></div>'
+      +'<div id="hgc-comp" style="display:none;gap:8px;padding:10px;border-top:1px solid #e2e8f0;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 10px);"><textarea id="hgc-txt" rows="2" placeholder="Escreva a mensagem" style="flex:1;border:1px solid #cbd5e1;border-radius:10px;padding:8px;font-size:15px;resize:none;"></textarea><button id="hgc-send" style="border:0;background:#0f2447;color:#fff;border-radius:10px;padding:0 16px;font-weight:700;">Enviar</button></div>';
+    document.body.appendChild(ov);
+    document.getElementById('hgc-x').onclick=()=>ov.remove();
+    document.getElementById('hgc-back').onclick=()=>{ thread=null; ultimaHash=''; desenhar(true); };
+    document.getElementById('hgc-send').onclick=enviar;
+    desenhar(true);
+    if(!isAdm()) marcarLidas();
+  }
+  window.hgChatAbrir=abrir;
+  // menu lateral + emblema de não lidas
+  function nav(){
+    const n=document.getElementById('main-nav'); if(!n||!me()) return;
+    let el=document.getElementById('ni-chat');
+    if(!el){ el=document.createElement('div'); el.className='ni'; el.id='ni-chat'; el.innerHTML='<span class="ico">💬</span> Mensagens<span class="nb" id="ni-chat-nb" style="display:none;"></span>'; el.onclick=()=>{ try{ if(typeof closeSidebar==='function') closeSidebar(); }catch(e){} abrir(); }; n.appendChild(el); }
+    const c=porLer().length, b=document.getElementById('ni-chat-nb'); if(b){ b.textContent=c; b.style.display=c?'':'none'; }
+  }
+  // avisos: nova mensagem recebida / mensagem lida (para quem a enviou)
+  function vigia(){
+    const u=me(); if(!u||!window.DB||!window.DB.mensagens_internas) return;
+    const k1='hg_chat_rec_'+u.id, k2='hg_chat_lida_'+u.id;
+    let rec,lid; try{ rec=localStorage.getItem(k1); lid=localStorage.getItem(k2); }catch(e){}
+    const R=new Set(rec?JSON.parse(rec):[]), L=new Set(lid?JSON.parse(lid):[]);
+    const primeira=!rec;
+    const novas=porLer().filter(m=>!R.has(m.id));
+    novas.forEach(m=>R.add(m.id));
+    const lidas=deste().filter(m=>m.de===u.id&&m.lidoEm&&!L.has(m.id));
+    lidas.forEach(m=>L.add(m.id));
+    try{ localStorage.setItem(k1,JSON.stringify([...R].slice(-400))); localStorage.setItem(k2,JSON.stringify([...L].slice(-400))); }catch(e){}
+    if(!primeira){
+      if(novas.length) aviso('💬 '+(isAdm()?nomeTec(novas[0].threadId)+': ':'Administração: ')+novas[0].texto.slice(0,60));
+      else if(lidas.length) aviso('✓✓ '+(lidas[0].lidoPorNome||nomeTec(lidas[0].threadId))+' leu a sua mensagem: '+lidas[0].texto.slice(0,40));
+    }
+    if(document.getElementById('hg-chat')){ desenhar(false); if(!isAdm()||thread) marcarLidas(); }
+  }
+  setInterval(()=>{ try{ nav(); vigia(); }catch(e){} },2500);
+})();
+</script>
+<!-- v16.49 — Horas trabalhadas, data fim do trabalho e "trabalho não executado" -->
+<script>
+(function(){
+  // Data (AAAA-MM-DD, hora local) em que o trabalho TERMINOU. null = ainda em curso / sem fim.
+  window.hgDataFimOS = function(o){
+    if(!o) return null;
+    if(!(o.estado==='concluida'||o.estado==='os_fechada')) return null;
+    if(o.concluidoEm){
+      const d=new Date(o.concluidoEm);
+      if(!isNaN(d)){ const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+    }
+    return String(o.dataFim||o.data||'').slice(0,10)||null;
+  };
+  // Minutos REALMENTE trabalhados: início→fim menos pausas. Pausa em curso conta até ao fim (ou agora).
+  window.hgMinTrabalhados = function(o){
+    if(!o || o.naoExecutada || o.naoRealizada) return 0;
+    let fimMs=null, iniMs=null;
+    if(o.iniciadoEm){ const t=new Date(o.iniciadoEm).getTime(); if(!isNaN(t)) iniMs=t; }
+    if(o.concluidoEm){ const t=new Date(o.concluidoEm).getTime(); if(!isNaN(t)) fimMs=t; }
+    let bruto=null;
+    if(o.horaIniReal && o.horaFimReal && typeof _minutosEntreHoras==='function'){
+      bruto=_minutosEntreHoras(o.horaIniReal,o.horaFimReal);
+      // mesma base do fecho da OS (hora início/fim reais), para as horas baterem com o valor cobrado
+    } else if(iniMs){
+      bruto=((fimMs||Date.now())-iniMs)/60000;
+    }
+    if(bruto==null) return 0;
+    let pm=0; const cap=fimMs||Date.now();
+    (o.pausas||[]).forEach(p=>{ if(!p||!p.inicio) return; const a=new Date(p.inicio).getTime(); const b=p.fim?new Date(p.fim).getTime():cap; if(!isNaN(a)&&!isNaN(b)&&b>a) pm+=(b-a)/60000; });
+    return Math.max(0, Math.round(bruto-pm));
+  };
+  // Trabalho marcado como "não executado" pelo técnico, ainda sem decisão do admin
+  window.hgNaoExecPendente = function(o){ return !!(o && o.naoExecutada && o.naoExecPendente); };
+
+  const T=(m,i)=>{ try{ if(typeof toast==='function') toast(m,i); else if(window.toast) window.toast(m,i); else alert(m); }catch(e){ alert(m); } };
+  const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  // ── Técnico: "Não foi possível executar" ─────────────────────
+  window.hgNaoExecutarTecnico = async function(osId, aposFechar){
+    const os=(window.DB.ordens||[]).find(x=>x.id===osId); if(!os) return;
+    if(os.estado==='concluida'||os.estado==='os_fechada'){ T('Esta OS já está fechada.','⚠️'); return; }
+    const motivo=(prompt('Porque não foi possível executar o trabalho?\n(ex.: cliente ausente, sem acesso, avaria, condições impróprias)\n\nO tempo NÃO será registado e a administração decide o valor a cobrar.','')||'').trim();
+    if(motivo.length<5){ T('Indica o motivo (mínimo 5 letras).','⚠️'); return; }
+    const agora=new Date().toISOString();
+    const quem=(window.currentUser&&window.currentUser.name)||'';
+    const patch={
+      estado:'cancelada', naoRealizada:true, naoExecutada:true, naoExecPendente:true,
+      motivoNaoRealizacao:motivo, naoExecMotivo:motivo, naoExecEm:agora, naoExecPor:(window.currentUser&&window.currentUser.id)||'', naoExecPorNome:quem,
+      // tempo NÃO registado
+      horaIniReal:'', horaFimReal:'', iniciadoEm:'', pausas:[], pausaAtiva:false,
+      net:0, ivaVal:0, total:0
+    };
+    try{
+      await window.fsSetMerge('ordens', osId, patch); Object.assign(os, patch);
+      const msgId='nexec_'+osId;
+      await window.fsSetMerge('mensagens_internas', msgId, {
+        id:msgId, osId, tipo:'nao_executada', criadoEm:agora, de:quem, deId:patch.naoExecPor,
+        texto:'OS '+osId+' NÃO EXECUTADA por '+quem+'. Motivo: '+motivo+'. Definir valor a cobrar e encerrar.',
+        arquivado:false, lida:false
+      });
+      try{ auditLog('os_nao_executada','OS '+osId+' não executada: '+motivo); }catch(e){}
+    }catch(e){ T('❌ Não foi possível registar: '+(e.message||'sem ligação'),'❌'); return; }
+    T('Registado. A administração vai definir o valor.','✅');
+    if(typeof aposFechar==='function') aposFechar();
+  };
+
+  // ── Admin: definir valor e encerrar ─────────────────────────
+  window.hgNaoExecAdmin = function(osId){
+    const os=(window.DB.ordens||[]).find(x=>x.id===osId); if(!os) return;
+    const cli=(window.DB.clientes||[]).find(c=>c.id===os.clienteId)||{};
+    const tec=(os.tecnicos||[]).map(t=>((window.DB.users||[]).find(u=>u.id===t)||{}).name).filter(Boolean).join(', ');
+    const iva=parseInt(os.iva)||23;
+    const old=document.getElementById('hg-nx-ov'); if(old) old.remove();
+    const ov=document.createElement('div'); ov.id='hg-nx-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;z-index:100000;padding:14px;';
+    ov.innerHTML='<div style="background:#fff;border-radius:12px;padding:20px;width:min(440px,100%);font-family:Arial,sans-serif;max-height:92vh;overflow:auto;">'
+      +'<h3 style="margin:0 0 6px;color:#b45309;">🚫 Trabalho não executado</h3>'
+      +'<div style="font-size:13px;line-height:1.5;margin-bottom:10px;"><b>'+esc(os.id)+'</b> · '+esc(cli.nome||os.clienteNomeSnapshot||'')+'<br>Técnico: '+esc(tec||os.naoExecPorNome||'—')+'<br>Motivo: <i>'+esc(os.naoExecMotivo||os.motivoNaoRealizacao||'')+'</i></div>'
+      +'<label style="font-size:12px;font-weight:bold;">Valor a cobrar s/ IVA (€) — 0 = não cobrar</label>'
+      +'<input id="hg-nx-v" type="number" step="0.01" min="0" value="'+(os.naoExecValor||0)+'" style="width:100%;padding:10px;margin:4px 0 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;" oninput="hgNxCalc('+iva+')">'
+      +'<div id="hg-nx-t" style="font-size:12px;color:#64748b;margin-bottom:8px;"></div>'
+      +'<label style="font-size:12px;font-weight:bold;">Nota da administração (opcional)</label>'
+      +'<textarea id="hg-nx-n" rows="2" style="width:100%;padding:8px;margin:4px 0 12px;border:1px solid #cbd5e1;border-radius:8px;"></textarea>'
+      +'<div style="display:flex;gap:10px;justify-content:flex-end;"><button onclick="document.getElementById(\'hg-nx-ov\').remove()" style="padding:10px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;">Cancelar</button>'
+      +'<button onclick="hgNaoExecEncerrar(\''+esc(osId)+'\','+iva+')" style="padding:10px 16px;border:0;background:#b45309;color:#fff;border-radius:8px;font-weight:bold;">Encerrar OS</button></div></div>';
+    document.body.appendChild(ov); hgNxCalc(iva);
+  };
+  window.hgNxCalc=function(iva){ const v=parseFloat((document.getElementById('hg-nx-v')||{}).value)||0; const el=document.getElementById('hg-nx-t'); if(el) el.textContent='IVA '+iva+'%: '+(v*iva/100).toFixed(2)+' € · Total c/ IVA: '+(v*(1+iva/100)).toFixed(2)+' €'; };
+  window.hgNaoExecEncerrar=async function(osId,iva){
+    const os=(window.DB.ordens||[]).find(x=>x.id===osId); if(!os) return;
+    const v=Math.round((parseFloat(document.getElementById('hg-nx-v').value)||0)*100)/100;
+    const nota=(document.getElementById('hg-nx-n').value||'').trim();
+    const agora=new Date().toISOString();
+    const ivaV=Math.round(v*iva)/100, total=Math.round((v+ivaV)*100)/100;
+    const patch={ naoExecPendente:false, naoExecValor:v, naoExecNota:nota, naoExecEncerradaEm:agora, naoExecEncerradaPor:(window.currentUser&&window.currentUser.name)||'',
+      concluidoEm:agora, naoRealizada:true, naoExecutada:true };
+    if(v>0){ Object.assign(patch,{estado:'concluida', net:v, ivaVal:ivaV, total, iva}); }
+    else   { Object.assign(patch,{estado:'cancelada', net:0, ivaVal:0, total:0}); }
+    try{
+      await window.fsSetMerge('ordens', osId, patch); Object.assign(os, patch);
+      await window.fsSetMerge('mensagens_internas','nexec_'+osId,{ arquivado:true, lida:true, resolvidoEm:agora });
+      try{ auditLog('os_nao_exec_encerrada','OS '+osId+' encerrada; valor '+v+' €'); }catch(e){}
+    }catch(e){ T('❌ Erro: '+(e.message||'sem ligação'),'❌'); return; }
+    document.getElementById('hg-nx-ov').remove();
+    T(v>0?'OS encerrada com valor '+v.toFixed(2)+' €.':'OS encerrada sem cobrança.','✅');
+    try{ if(typeof renderAll==='function') renderAll(); }catch(e){}
+  };
+
+  // ── Admin: faixa de aviso com as OS à espera de decisão ──────
+  function faixa(){
+    const r=window.currentUser&&window.currentUser.role;
+    if(!['admin','supervisor','gerente'].includes(r)) { const f=document.getElementById('hg-nx-banner'); if(f) f.remove(); return; }
+    const pend=(window.DB.ordens||[]).filter(window.hgNaoExecPendente);
+    let f=document.getElementById('hg-nx-banner');
+    if(!pend.length){ if(f) f.remove(); return; }
+    if(!f){ f=document.createElement('div'); f.id='hg-nx-banner';
+      f.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:99990;background:#b45309;color:#fff;border-radius:12px;padding:10px 14px;font:13px Arial;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:92vw;';
+      document.body.appendChild(f); }
+    f.innerHTML='🚫 <b>'+pend.length+'</b> OS não executada'+(pend.length>1?'s':'')+' — definir valor: '
+      +pend.slice(0,4).map(o=>'<a href="#" style="color:#fff;text-decoration:underline;margin-right:8px;" onclick="hgNaoExecAdmin(\''+esc(o.id)+'\');return false;">'+esc(o.id)+'</a>').join('')+(pend.length>4?'…':'');
+  }
+  setInterval(()=>{ try{ faixa(); }catch(e){} },3000);
+})();
+</script>
+
 <!-- Recebimentos por tecnico (v2) -->
 <script>
 /* ═══════════════════════════════════════════════════════════════════════
@@ -36257,87 +36609,146 @@ window.cliHistoricoImprimir = function(cliId){
       <tbody>${rows}</tbody><tfoot><tr><td colspan="4">TOTAL</td><td class="num strong">${eur(t)}</td></tr></tfoot></table>`;
   }
 
-  // ---- v16.17 — SERVIÇOS por técnico: todos os agendados (por data da OS) concluídos ou em curso, sem garantias ----
+  // ---- v16.49 — SERVIÇOS por técnico: o período conta pela DATA FIM do trabalho (concluídas); em curso aparecem SEM valor ----
+  const MESES_ABR = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const horasTxt = h => { if (!(h > 0)) return '—'; const m = Math.round(h * 60); return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); };
+  const hojeISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   function servicosPorTecnico(ini, fim, tecFiltro) {
     const ordens = (typeof getVisibleOrdens === 'function') ? (getVisibleOrdens() || []) : (window.DB.ordens || []);
     const rec = {}; (window.DB.recibos || []).forEach(r => { if (r.osId && !rec[r.osId]) rec[r.osId] = r; });
     const srvNome = id => { const x = (window.DB.servicos || []).find(v => v.id === id); return (x && x.nome) || ''; };
-    const linhas = [], diffs = [];
+    const linhas = [], diffs = [], alertas = [];
+    const hoje = hojeISO();
     ordens.forEach(o => {
-      const d = String(o.data || '').slice(0, 10);
-      if (!d || (ini && d < ini) || (fim && d > fim)) return;
+      const concl = o.estado === 'concluida' || o.estado === 'os_fechada';
+      const dIni = String(o.data || '').slice(0, 10);
+      const dFim = concl ? (window.hgDataFimOS(o) || dIni) : '';
+      const dRef = concl ? dFim : dIni;           // concluída → data FIM; as restantes → data do agendamento
+      if (!dRef || (ini && dRef < ini) || (fim && dRef > fim)) return;
       const rc = rec[o.id];
       const ids = (o.tecnicos || []).length ? o.tecnicos : [(rc && rc.techId) || '__sem__'];
-      const tid = ids[0];
       const cli = clienteById(o.clienteId);
-      const base = { osId: o.id, data: d, cliente: (cli && cli.nome) || o.clienteNomeSnapshot || o.clienteNome || '—',
+      const base = { osId: o.id, data: dIni, dataFim: dFim, cliente: (cli && cli.nome) || o.clienteNomeSnapshot || o.clienteNome || '—',
         servico: srvNome(o.servicoId) || o.servicoNome || '', segundo: ids.slice(1).map(x => nomeTec(x, '')).join(', ') };
       let net = num(o.net) || num(rc && rc.net), total = num(o.total) || num(rc && rc.total);
       if (!net) { const taxa = num(o.iva) || 23; net = total ? total / (1 + taxa / 100) : 0; } if (!net) net = window.hgNetReserva(o);
       if (!total && net) total = net * 1.23;
       const naoFat = (typeof osServicoNaoFaturavel === 'function' && osServicoNaoFaturavel(o));
-      const concl = o.estado === 'concluida' || o.estado === 'os_fechada';
       const pago = (o.pago === true) || (rc && rc.status === 'paid');
-      const realizado = !naoFat && (concl || o.estado === 'em_curso');
-      // v16.19 — receita de UM só técnico: o 1.º (ou o Higor, se estiver na OS)
+      const emCurso = o.estado === 'em_curso';
+      const realizado = !naoFat && (concl || emCurso);
       const dono = window.hgTecReceita(o, (rc && rc.techId) || '__sem__');
       const outros = ids.filter(x => x !== dono).map(x => nomeTec(x, '')).join(', ');
+      const horas = concl ? window.hgMinTrabalhados(o) / 60 : 0;   // em curso: horas só contam quando fechar
+      const tecNome = nomeTec(dono, rc && rc.tech);
       if (tecFiltro && dono !== tecFiltro) {
         if (ids.includes(tecFiltro) && o.estado !== 'cancelada' && !naoFat)
           diffs.push({ ...base, tecId: tecFiltro, tecnico: nomeTec(tecFiltro, ''), motivo: 'Receita vai para ' + nomeTec(dono, ''), net, total });
         return;
       }
+      const alerta = m => alertas.push({ osId: o.id, tecnico: tecNome, msg: m });
       if (realizado) {
-        linhas.push({ ...base, tecId: dono, tecnico: nomeTec(dono, rc && rc.tech), net, total, segundo: outros,
-          estado: concl ? 'Concluída' : 'Em curso', pag: concl ? (pago ? 'Recebido' : 'A receber') : 'Em curso', cat: concl ? (pago ? 'rec' : 'ar') : 'ec' });
+        if (emCurso) {
+          const dias = Math.round((new Date(hoje) - new Date(dIni)) / 86400000);
+          if (dias >= 2) alerta('Em curso há ' + dias + ' dias — esquecida aberta?');
+        } else {
+          if (!net) alerta('Concluída SEM valor');
+          if (!o.concluidoEm) alerta('Sem data de fecho gravada — usada a data do agendamento (' + dIni + ')');
+          if (horas > 12) alerta('Mais de 12 h trabalhadas (' + horasTxt(horas) + ') — verificar pausas');
+          if (o.naoExecutada) alerta('Não executada — valor definido pela administração');
+        }
+        if (dono === '__sem__') alerta('Sem técnico atribuído');
+        linhas.push({ ...base, tecId: dono, tecnico: tecNome, net: emCurso ? 0 : net, netPrev: net, total: emCurso ? 0 : total, segundo: outros, horas,
+          mudaMes: !emCurso && dIni.slice(0, 7) !== dFim.slice(0, 7),
+          estado: emCurso ? 'Em curso' : 'Concluída', pag: emCurso ? 'Sem valor (em curso)' : (pago ? 'Recebido' : 'A receber'), cat: emCurso ? 'ec' : (pago ? 'rec' : 'ar') });
         return;
       }
-      const dbase = { ...base, tecId: dono, tecnico: nomeTec(dono, ''), net, total };
-      if (o.estado === 'cancelada') diffs.push({ ...dbase, motivo: 'Cancelada' });
-      else if (naoFat)              diffs.push({ ...dbase, motivo: 'Garantia / Orçamento (não entra)' });
-      else                          diffs.push({ ...dbase, motivo: 'Ainda agendada (não realizada)' });
+      const dbase = { ...base, tecId: dono, tecnico: tecNome, net, total };
+      if (window.hgNaoExecPendente(o)) { diffs.push({ ...dbase, net: 0, total: 0, motivo: 'Não executada — a aguardar valor do admin' }); alerta('Não executada: falta o admin definir o valor e encerrar'); }
+      else if (o.estado === 'cancelada') diffs.push({ ...dbase, motivo: o.naoExecutada ? 'Não executada — encerrada sem cobrança' : 'Cancelada' });
+      else if (naoFat)                   diffs.push({ ...dbase, motivo: 'Garantia / Orçamento (não entra)' });
+      else                               diffs.push({ ...dbase, motivo: 'Ainda agendada (não realizada)' });
     });
-    const byTec = (a, b) => String(a.tecnico).localeCompare(String(b.tecnico)) || String(a.data).localeCompare(String(b.data)) || String(a.osId).localeCompare(String(b.osId));
+    const byTec = (a, b) => String(a.tecnico).localeCompare(String(b.tecnico)) || String(a.dataFim || a.data).localeCompare(String(b.dataFim || b.data)) || String(a.osId).localeCompare(String(b.osId));
     linhas.sort(byTec); diffs.sort(byTec);
-    return { linhas, diffs };
+    return { linhas, diffs, alertas };
   }
+  const vazio = t => `<div class="vazio">${t}</div>`;
   function tabelaServicosResumo(linhas) {
     const m = {};
-    linhas.forEach(l => { const t = (m[l.tecId] ??= { nome: l.tecnico, n: 0, rec: 0, ar: 0, ec: 0, tot: 0, totB: 0 });
-      t.n++; t[l.cat] += l.net; t.tot += l.net; t.totB += l.total; });
+    linhas.forEach(l => { const t = (m[l.tecId] ??= { nome: l.tecnico, n: 0, nec: 0, h: 0, rec: 0, ar: 0, tot: 0, totB: 0 });
+      if (l.cat === 'ec') { t.nec++; t.h += l.horas; return; }
+      t.n++; t[l.cat] += l.net; t.tot += l.net; t.totB += l.total; t.h += l.horas; });
     const ids = Object.keys(m).sort((a, b) => String(m[a].nome).localeCompare(String(m[b].nome)));
-    if (!ids.length) return `<div class="vazio">Sem serviços concluídos ou em curso no período.</div>`;
-    const T = { n: 0, rec: 0, ar: 0, ec: 0, tot: 0, totB: 0 };
-    const vistos = new Set(); let dup = 0;
-    linhas.forEach(l => { if (vistos.has(l.osId)) { dup++; return; } vistos.add(l.osId);
-      T.n++; T[l.cat] += l.net; T.tot += l.net; T.totB += l.total; });
-    const rows = ids.map(id => { const t = m[id];
-      return `<tr><td>${esc(t.nome)}</td><td class="c">${t.n}</td><td class="num">${eur(t.rec)}</td><td class="num">${eur(t.ar)}</td><td class="num">${eur(t.ec)}</td><td class="num strong">${eur(t.tot)}</td><td class="num">${eur(t.totB)}</td></tr>`; }).join('');
-    return `<table class="tb"><thead><tr><th>Técnico</th><th class="c">Nº OS</th><th class="num">Já recebido</th><th class="num">A receber</th><th class="num">Em curso</th><th class="num">Total s/ IVA</th><th class="num">Total c/ IVA</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr><td>TOTAL (cada OS uma só vez)</td><td class="c">${T.n}</td><td class="num">${eur(T.rec)}</td><td class="num">${eur(T.ar)}</td><td class="num">${eur(T.ec)}</td><td class="num strong">${eur(T.tot)}</td><td class="num">${eur(T.totB)}</td></tr></tfoot></table>
-      `;
+    if (!ids.length) return vazio('Sem serviços concluídos ou em curso no período.');
+    const T = { n: 0, nec: 0, h: 0, rec: 0, ar: 0, tot: 0, totB: 0 };
+    ids.forEach(id => { const t = m[id]; ['n', 'nec', 'h', 'rec', 'ar', 'tot', 'totB'].forEach(k => T[k] += t[k]); });
+    const rows = ids.map(id => { const t = m[id]; const eh = t.h > 0 && t.tot > 0 ? eur(t.tot / t.h) : '—'; const tm = t.n ? eur(t.tot / t.n) : '—';
+      return `<tr><td>${esc(t.nome)}</td><td class="c">${t.n}</td><td class="c">${t.nec || ''}</td><td class="c">${horasTxt(t.h)}</td><td class="num">${eur(t.rec)}</td><td class="num">${eur(t.ar)}</td><td class="num strong">${eur(t.tot)}</td><td class="num">${eur(t.totB)}</td><td class="num">${tm}</td><td class="num">${eh}</td></tr>`; }).join('');
+    return `<table class="tb"><thead><tr><th>Técnico</th><th class="c">Concluídas</th><th class="c">Em curso (sem valor)</th><th class="c">Horas trab.</th><th class="num">Já recebido</th><th class="num">A receber</th><th class="num">Total s/ IVA</th><th class="num">Total c/ IVA</th><th class="num">Valor médio/OS</th><th class="num">€/hora</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr><td>TOTAL</td><td class="c">${T.n}</td><td class="c">${T.nec || ''}</td><td class="c">${horasTxt(T.h)}</td><td class="num">${eur(T.rec)}</td><td class="num">${eur(T.ar)}</td><td class="num strong">${eur(T.tot)}</td><td class="num">${eur(T.totB)}</td><td class="num">${T.n ? eur(T.tot / T.n) : '—'}</td><td class="num">${T.h > 0 && T.tot > 0 ? eur(T.tot / T.h) : '—'}</td></tr></tfoot></table>`;
+  }
+  // mês a mês (pela data FIM) — uma coluna por mês do período
+  function tabelaMatriz(linhas, ini, fim) {
+    const meses = []; let [y, mm] = ini.slice(0, 7).split('-').map(Number); const [yf, mf] = fim.slice(0, 7).split('-').map(Number);
+    while ((y < yf || (y === yf && mm <= mf)) && meses.length < 36) { meses.push(y + '-' + String(mm).padStart(2, '0')); mm++; if (mm > 12) { mm = 1; y++; } }
+    const c = linhas.filter(l => l.cat !== 'ec'); if (!c.length) return vazio('Sem serviços concluídos no período.');
+    const m = {}; c.forEach(l => { const t = (m[l.tecId] ??= { nome: l.tecnico, v: {}, n: {} }); const k = l.dataFim.slice(0, 7); t.v[k] = (t.v[k] || 0) + l.net; t.n[k] = (t.n[k] || 0) + 1; });
+    const ids = Object.keys(m).sort((a, b) => String(m[a].nome).localeCompare(String(m[b].nome)));
+    const lab = k => MESES_ABR[+k.slice(5) - 1] + '/' + k.slice(2, 4);
+    const tot = {}; let tt = 0;
+    const rows = ids.map(id => { const t = m[id]; let s = 0;
+      const cells = meses.map(k => { const v = t.v[k] || 0; s += v; tot[k] = (tot[k] || 0) + v; return `<td class="num">${v ? eur(v) + ' <span style="color:#94a3b8">(' + t.n[k] + ')</span>' : '—'}</td>`; }).join(''); tt += s;
+      return `<tr><td>${esc(t.nome)}</td>${cells}<td class="num strong">${eur(s)}</td></tr>`; }).join('');
+    return `<table class="tb"><thead><tr><th>Técnico</th>${meses.map(k => `<th class="num">${lab(k)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td>TOTAL</td>${meses.map(k => `<td class="num">${eur(tot[k] || 0)}</td>`).join('')}<td class="num strong">${eur(tt)}</td></tr></tfoot></table>`;
+  }
+  function tabelaPorServico(linhas) {
+    const c = linhas.filter(l => l.cat !== 'ec'); if (!c.length) return vazio('Sem dados.');
+    const m = {}; c.forEach(l => { const k = l.servico || '(sem serviço)'; const t = (m[k] ??= { n: 0, h: 0, net: 0 }); t.n++; t.h += l.horas; t.net += l.net; });
+    const rows = Object.entries(m).sort((a, b) => b[1].net - a[1].net).map(([k, t]) => `<tr><td>${esc(k)}</td><td class="c">${t.n}</td><td class="c">${horasTxt(t.h)}</td><td class="num strong">${eur(t.net)}</td><td class="num">${eur(t.net / t.n)}</td><td class="num">${t.h > 0 ? eur(t.net / t.h) : '—'}</td></tr>`).join('');
+    return `<table class="tb"><thead><tr><th>Serviço</th><th class="c">Nº OS</th><th class="c">Horas</th><th class="num">S/ IVA</th><th class="num">Médio/OS</th><th class="num">€/hora</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
   function tabelaServicosDetalhe(linhas) {
-    if (!linhas.length) return `<div class="vazio">Sem serviços no período.</div>`;
+    if (!linhas.length) return vazio('Sem serviços no período.');
     let html = '';
     const grupos = {}; linhas.forEach(l => (grupos[l.tecId] ??= []).push(l));
     Object.keys(grupos).sort((a, b) => String(grupos[a][0].tecnico).localeCompare(String(grupos[b][0].tecnico))).forEach(id => {
-      const g = grupos[id]; let n = 0, t = 0;
-      const rows = g.map(l => { n += l.net; t += l.total;
-        return `<tr><td class="mono">${esc(l.osId)}</td><td>${esc(fmtData(l.data))}</td><td>${esc(l.cliente)}</td><td>${esc(l.servico)}</td><td>${esc(l.segundo)}</td><td>${esc(l.estado)}</td><td>${esc(l.pag)}</td><td class="num strong">${eur(l.net)}</td><td class="num">${eur(l.total)}</td></tr>`; }).join('');
+      const g = grupos[id]; let n = 0, t = 0, h = 0;
+      const rows = g.map(l => { n += l.net; t += l.total; h += l.horas; const ec = l.cat === 'ec';
+        return `<tr${ec ? ' style="color:#1d4ed8;font-style:italic"' : ''}><td class="mono">${esc(l.osId)}</td><td>${esc(fmtData(l.data))}</td><td>${ec ? 'em curso' : esc(fmtData(l.dataFim))}${l.mudaMes ? ' ⇄' : ''}</td><td>${esc(l.cliente)}</td><td>${esc(l.servico)}</td><td>${esc(l.segundo)}</td><td class="c">${horasTxt(l.horas)}</td><td>${esc(l.pag)}</td><td class="num strong">${ec ? '—' : eur(l.net)}</td><td class="num">${ec ? '—' : eur(l.total)}</td></tr>`; }).join('');
       html += `<h3 style="font-size:13px;margin:14px 0 4px;color:#1e293b;">👷 ${esc(g[0].tecnico)} — ${g.length} serviços</h3>
-        <table class="tb"><thead><tr><th>Nº OS</th><th>Data</th><th>Cliente</th><th>Serviço</th><th>Outros técnicos</th><th>Estado</th><th>Pagamento</th><th class="num">S/ IVA</th><th class="num">C/ IVA</th></tr></thead>
-        <tbody>${rows}</tbody><tfoot><tr><td colspan="7">SUBTOTAL ${esc(g[0].tecnico)}</td><td class="num strong">${eur(n)}</td><td class="num">${eur(t)}</td></tr></tfoot></table>`;
+        <table class="tb"><thead><tr><th>Nº OS</th><th>Início</th><th>Fim</th><th>Cliente</th><th>Serviço</th><th>Outros técnicos</th><th class="c">Horas</th><th>Pagamento</th><th class="num">S/ IVA</th><th class="num">C/ IVA</th></tr></thead>
+        <tbody>${rows}</tbody><tfoot><tr><td colspan="6">SUBTOTAL ${esc(g[0].tecnico)}</td><td class="c">${horasTxt(h)}</td><td></td><td class="num strong">${eur(n)}</td><td class="num">${eur(t)}</td></tr></tfoot></table>`;
     });
-    return html;
+    return html + `<div style="font-size:10.5px;color:#64748b;">⇄ = trabalho iniciado num mês e terminado noutro: conta no mês em que terminou. Horas = tempo de trabalho sem pausas.</div>`;
   }
   function tabelaDiferencas(diffs) {
-    if (!diffs.length) return `<div class="vazio">Sem diferenças: todos os agendamentos do período estão acima.</div>`;
-    const res = {}; diffs.forEach(d => { const r = (res[d.motivo.split(' — ')[0]] ??= { n: 0, net: 0, total: 0 }); r.n++; r.net += d.net; r.total += d.total; });
+    if (!diffs.length) return vazio('Sem diferenças: todos os agendamentos do período estão acima.');
+    const res = {}; diffs.forEach(d => { const r = (res[d.motivo.split(' — ')[0] === 'Não executada' ? d.motivo : d.motivo.split(' — ')[0]] ??= { n: 0, net: 0, total: 0 }); r.n++; r.net += d.net; r.total += d.total; });
     const resHtml = Object.entries(res).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="c">${v.n}</td><td class="num">${eur(v.net)}</td><td class="num">${eur(v.total)}</td></tr>`).join('');
     const rows = diffs.map(d => `<tr><td class="mono">${esc(d.osId)}</td><td>${esc(fmtData(d.data))}</td><td>${esc(d.cliente)}</td><td>${esc(d.tecnico)}</td><td>${esc(d.motivo)}</td><td class="num">${eur(d.net)}</td><td class="num">${eur(d.total)}</td></tr>`).join('');
     return `<table class="tb"><thead><tr><th>Motivo</th><th class="c">Nº OS</th><th class="num">S/ IVA</th><th class="num">C/ IVA</th></tr></thead><tbody>${resHtml}</tbody></table>
       <table class="tb"><thead><tr><th>Nº OS</th><th>Data</th><th>Cliente</th><th>Técnico</th><th>Motivo</th><th class="num">S/ IVA</th><th class="num">C/ IVA</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  function tabelaAlertas(alertas) {
+    if (!alertas.length) return vazio('✔ Sem alertas: nenhuma anomalia detetada nos dados do período.');
+    return `<table class="tb"><thead><tr><th>Nº OS</th><th>Técnico</th><th>Alerta</th></tr></thead><tbody>${alertas.map(a => `<tr><td class="mono">${esc(a.osId)}</td><td>${esc(a.tecnico)}</td><td>${esc(a.msg)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  // confere o relatório com o painel (hgReceitaPeriodo, usado no dashboard) e com a soma das linhas
+  function tabelaConferencia(linhas, ini, fim, tec) {
+    const soma = linhas.filter(l => l.cat !== 'ec').reduce((s, l) => s + l.net, 0);
+    let painel = null;
+    try { const r = window.hgReceitaPeriodo(d => { d = String(d || '').slice(0, 10); return d >= ini && d <= fim; }); painel = tec ? ((r.por[tec] || {}).fat || 0) : r.T.fat; } catch (e) {}
+    const ok = painel !== null && Math.abs(painel - soma) < 0.01;
+    return `<table class="tb"><tbody><tr><td>Soma das OS concluídas listadas acima</td><td class="num strong">${eur(soma)}</td></tr>
+      <tr><td>Faturação do painel/Relatórios financeiros (mesma regra: data fim)</td><td class="num">${painel === null ? 'n/d' : eur(painel)}</td></tr>
+      <tr><td>Resultado</td><td class="num strong" style="color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✔ CONFERE' : '✖ DIFERENÇA ' + eur(Math.abs((painel || 0) - soma))}</td></tr></tbody></table>`;
+  }
+  function csvLinhas(linhas) {
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const cab = ['OS', 'Tecnico', 'Cliente', 'Servico', 'Inicio', 'Fim', 'Horas', 'Estado', 'Pagamento', 'Sem IVA', 'Com IVA'];
+    return [cab.map(q).join(';')].concat(linhas.map(l => [l.osId, l.tecnico, l.cliente, l.servico, l.data, l.cat === 'ec' ? 'em curso' : l.dataFim, (l.horas || 0).toFixed(2).replace('.', ','), l.estado, l.pag, l.net.toFixed(2).replace('.', ','), l.total.toFixed(2).replace('.', ',')].map(q).join(';'))).join('\n');
   }
 
   function gerar() {
@@ -36357,6 +36768,11 @@ window.cliHistoricoImprimir = function(cliId){
     const secSvResumo = tabelaServicosResumo(sv.linhas);
     const secSvDet = tabelaServicosDetalhe(sv.linhas);
     const secDif = tabelaDiferencas(sv.diffs);
+    const secMatriz = tabelaMatriz(sv.linhas, ini, fim);
+    const secPorSrv = tabelaPorServico(sv.linhas);
+    const secAlert = tabelaAlertas(sv.alertas);
+    const secConf = tabelaConferencia(sv.linhas, ini, fim, tec);
+    const csvData = JSON.stringify(csvLinhas(sv.linhas)).replace(/</g, '\\u003c');
 
     const css = `*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;}body{margin:0;color:#1e293b;padding:24px 26px;}
       .cab{display:flex;align-items:center;gap:16px;border-bottom:3px solid #1e3a8a;padding-bottom:12px;}
@@ -36367,22 +36783,27 @@ window.cliHistoricoImprimir = function(cliId){
       table.tb td{border:1px solid #cbd5e1;padding:5px 7px;}table.tb tbody tr:nth-child(even){background:#f1f5f9;}
       table.tb .num{text-align:right;white-space:nowrap;font-family:monospace;}.c{text-align:center;}.strong{font-weight:bold;}.mono{font-family:monospace;}
       table.tb tfoot td{background:#dbe4f3;font-weight:bold;}.vazio{padding:12px;color:#64748b;font-size:12px;}
-      .nota{margin-top:16px;font-size:10px;color:#94a3b8;}@media print{body{padding:12mm;}}`;
+      .nota{margin-top:16px;font-size:10px;color:#94a3b8;}@media print{body{padding:12mm;}.noprint{display:none;}}`;
 
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Receita por técnico</title><style>${css}</style></head><body>
       <div class="cab"><img src="${LOGO}" class="logo" onerror="this.style.display='none'"><div class="tit"><h1>Receita por técnico</h1><div class="sub">${esc(EMPRESA)}</div></div></div>
       <div class="meta"><b>Período:</b> ${esc(fmtData(ini))} a ${esc(fmtData(fim))}${tec ? ' · <b>Técnico:</b> ' + esc(nomeTec(tec, '')) : ''} · valores <b>sem IVA</b></div>
-      <h2>Serviços por técnico — concluídos e em curso (por data do agendamento) — receita do 1.º técnico (ou do Higor, se estiver na OS)</h2>${secSvResumo}
-      ${secSvDet}
-      <h2>Diferenças para a Lista de OS (não entram acima)</h2>${secDif}
+      <div class="noprint" style="margin:10px 0;"><button onclick="baixarCSV()" style="padding:8px 14px;border:0;background:#15803d;color:#fff;border-radius:8px;font-weight:bold;cursor:pointer;">⬇ Exportar CSV (Excel)</button> <button onclick="window.print()" style="padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">🖨 Imprimir / PDF</button></div>
+      <h2>1. Resumo por técnico — OS concluídas no período (pela DATA FIM do trabalho) · receita do 1.º técnico (ou do Higor, se estiver na OS)</h2>${secSvResumo}
+      <h2>2. Mês a mês por técnico (mês em que o trabalho terminou)</h2>${secMatriz}
+      <h2>3. Por tipo de serviço</h2>${secPorSrv}
+      <h2>4. Detalhe por OS — início, fim e horas trabalhadas (sem pausas)</h2>${secSvDet}
+      <h2>5. Não entram na receita (canceladas, agendadas, garantias, não executadas)</h2>${secDif}
+      <h2>6. Alertas de qualidade dos dados</h2>${secAlert}
+      <h2>7. Conferência com o painel</h2>${secConf}
       <h2 style="margin-top:28px;border-top:2px solid #1e3a8a;padding-top:12px;">Dinheiro recebido no período (por data de pagamento)</h2>
       <h2>Recebidos — resumo por técnico</h2>${secTec}
       <h2>Recebidos — por modalidade de pagamento</h2>${secMod}
       <h2>Recebidos — detalhe por OS</h2>${secOS}
       <h2>A receber (por cobrar) — por técnico</h2>${secAR}
       <h2>A receber — detalhe por OS (quem não pagou)</h2>${secARdet}
-      <div class="nota">Recebido = OS dada como paga (o.pago) ou com recibo pago, pela data de pagamento. Imediato = MB/MBWay/Numerário/Cheque; Transf./Ent. = transferência/entidade; "— sem método —" = OS paga sem método gravado. Cada trabalho vai para o técnico principal da OS.</div>
-      <scr` + `ipt>window.onload=function(){setTimeout(function(){window.print();},300);}</scr` + `ipt></body></html>`;
+      <div class="nota">Recebido = OS dada como paga (o.pago) ou com recibo pago, pela data de pagamento. Imediato = MB/MBWay/Numerário/Cheque; Transf./Ent. = transferência/entidade; "— sem método —" = OS paga sem método gravado. Cada trabalho vai para o técnico principal da OS. Receita = data em que o trabalho TERMINOU; trabalhos em curso aparecem sem valor até serem fechados; horas = tempo de trabalho sem pausas.</div>
+      <scr` + `ipt>var CSV=${csvData};function baixarCSV(){var b=new Blob(['\ufeff'+CSV],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='receita_tecnico_${ini}_${fim}.csv';document.body.appendChild(a);a.click();a.remove();}</scr` + `ipt></body></html>`;
 
     const w = window.open('', '_blank');
     if (!w) { alert('Permite pop-ups para abrir o relatório.'); return; }
@@ -38718,13 +39139,15 @@ window.abrirApresentacaoGrupo = function(){
     const iniciado=!!os.horaIniReal, fech=fechada(os), pausa=!!os.pausaAtiva;
     let h='';
     if(!iniciado){
-      h='<button class="ofc-main start'+(S.armed?' armed':'')+'" onclick="ofcIniciar()">'+(S.armed?'Toca outra vez para confirmar':'▶ Iniciar trabalho')+'</button>';
+      h='<button class="ofc-pbtn" onclick="ofcNaoExec()" aria-label="Não foi possível executar" title="Não foi possível executar">🚫</button>'
+       +'<button class="ofc-main start'+(S.armed?' armed':'')+'" onclick="ofcIniciar()">'+(S.armed?'Toca outra vez para confirmar':'▶ Iniciar trabalho')+'</button>';
     } else if(fech){
       h='<div class="ofc-clock" style="font-size:20px;">'+esc(os.horaIniReal)+'–'+esc(os.horaFimReal||'')+'<small>OS fechada</small></div>'
        +'<button class="ofc-main" id="ofc-btn-main" onclick="ofcGuardarEdicao()">💾 Guardar alterações</button>';
     } else {
       h='<div class="ofc-clock'+(pausa?' pausa':'')+'" id="ofc-clock">'+fmtSeg(segTrabalho(os))+'<small>'+(os.horaFimReal?'Parado às '+esc(os.horaFimReal):(pausa?'Em pausa':'A contar desde '+esc(os.horaIniReal)))+'</small></div>'
        +'<button class="ofc-pbtn" onclick="ofcPausa()" aria-label="'+(pausa?'Retomar':'Pausar')+'">'+(pausa?'▶':'⏸')+'</button>'
+       +'<button class="ofc-pbtn" onclick="ofcNaoExec()" aria-label="Não foi possível executar" title="Não foi possível executar">🚫</button>'
        +'<button class="ofc-main close" id="ofc-btn-main" onclick="ofcFechar()">✅ Fechar OS</button>';
     }
     $('ofc-bar').innerHTML=h;
@@ -38785,6 +39208,12 @@ window.abrirApresentacaoGrupo = function(){
     setTimeout(()=>{ const el=$('ofc-sec-rel'); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); },150);
   }
 
+  // v16.49 — técnico marca "não foi possível executar": sem tempo registado, admin define o valor
+  window.ofcNaoExec = async function(){
+    const os=getOS(); if(!os) return;
+    if(!confirm('Marcar como NÃO EXECUTADO?\nO tempo não será registado e a administração define o valor a cobrar.')) return;
+    await window.hgNaoExecutarTecnico(os.id, function(){ S.dirty=false; ofcSair(); });
+  };
   window.ofcPausa = async function(){
     const os=getOS(); if(!os) return;
     const pausas=[...(os.pausas||[])];

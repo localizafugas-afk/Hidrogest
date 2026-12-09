@@ -2,6 +2,7 @@
 <html lang="pt">
 <head>
 <script>
+// v16.50 — Comissões (novo motor): base = Receita por técnico; comissão no mês do pagamento; relatório até 5 dias desde o início da OS; garantia nunca mais entra + abatimento com saldo que transita; relatório transparente (conciliação receita→base, OS excluídas com motivo); tudo imprimível.
 // v16.49 — Relatório entregue depois de 4 dias não entra no cálculo (prazo 2→4 dias), com aviso ao técnico; ecrã do técnico sem a palavra 'comissão' (Meu desempenho).
 // v16.49 — Técnico: resumo diário (1.º acesso) dos seus relatórios em aberto / para validar.
 // v16.49 — Motor único de receita/agendamentos (hgValorOS, hgReceitaPeriodo, hgAgendamentos) usado em todos os relatórios + 🧮 Conferência de valores (mostra onde está qualquer diferença).
@@ -7956,7 +7957,7 @@ function repRenderTecnico(recs){
   const difs=linhas.sort((a,b)=>String(a.cat).localeCompare(String(b.cat))||String(a.data).localeCompare(String(b.data)));
   const difTot={}; difs.forEach(l=>{ (difTot[l.cat]=difTot[l.cat]||{v:0,n:0}); difTot[l.cat].v+=l.net; difTot[l.cat].n++; });
   return `<div class="rep-card" style="grid-column:1/-1;">
-    <div class="rep-card-title">👷 Faturamento por Técnico — conciliação <span style="font-weight:400;font-size:11px;color:#64748b;">· valores sem IVA · OS do período por data de agendamento · a receita é do 1.º técnico da OS (ou do Higor, se estiver na OS)</span>
+    <div class="rep-card-title">👷 Faturamento por Técnico — conciliação <span style="font-weight:400;font-size:11px;color:#64748b;">· valores sem IVA · OS do período por data de agendamento · a receita é do 1.º técnico da OS</span>
       <select onchange="window._repTecFiltro=this.value;renderReports()" style="float:right;font-size:12px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;">
         <option value="">👷 Todos os técnicos</option>${_tecOpts}
       </select></div>
@@ -8853,7 +8854,7 @@ function printReport(){
   const clone=document.createElement('div'); clone.innerHTML=(st?st.innerHTML:'')+(gr?gr.innerHTML:'');
   clone.querySelectorAll('button,input,select,.no-print').forEach(e=>e.remove());
   clone.querySelectorAll('details').forEach(d=>d.setAttribute('open',''));
-  const css='body{font-family:Arial,sans-serif;padding:18px;color:#0f172a;font-size:12px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #cbd5e1;padding:4px 6px;text-align:left}.sc{display:inline-block;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;margin:3px}.sc-glow{display:none}@page{size:A4;margin:10mm}';
+  const css='body{font-family:Arial,sans-serif;padding:18px;color:#0f172a;font-size:12px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #cbd5e1;padding:4px 6px;text-align:left}.sc{display:inline-block;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;margin:3px}.sc-glow{display:none}table{min-width:0!important}div{overflow:visible!important;max-width:100%!important}tr{page-break-inside:avoid}@page{size:A4 landscape;margin:9mm}';
   hgImprimirHTML('<!doctype html><html><head><meta charset="utf-8"><title>Relatório</title><style>'+css+'</style></head><body><h2 style="margin:0 0 4px;">Relatórios Financeiros'+(tab?' — '+tab.textContent.trim():'')+'</h2><div style="color:#64748b;margin-bottom:8px;">'+(ini||fim?'Período: '+ini+' a '+fim:'')+'</div>'+clone.innerHTML+'</body></html>');
 }
 // v16.49 — imprimir só a lista das OS que não entraram na comissão
@@ -36225,7 +36226,7 @@ window.cliHistoricoImprimir = function(cliId){
       if(est==='enviado') return;
       if(est==='pronto'){ validar++; return; }
       abertos++;
-      const lim=new Date(String(o.data).slice(0,10)+'T00:00:00'); lim.setDate(lim.getDate()+prazo);
+      const lim=new Date((window.hgInicioOSData?window.hgInicioOSData(o):String(o.data).slice(0,10))+'T00:00:00'); lim.setDate(lim.getDate()+prazo);
       if(lim<hoje) atrasados++;
     });
     return {abertos,validar,atrasados};
@@ -37032,7 +37033,7 @@ window.cliHistoricoImprimir = function(cliId){
       <div class="cab"><img src="${LOGO}" class="logo" onerror="this.style.display='none'"><div class="tit"><h1>Receita por técnico</h1><div class="sub">${esc(EMPRESA)}</div></div></div>
       <div class="meta"><b>Período:</b> ${esc(fmtData(ini))} a ${esc(fmtData(fim))}${tec ? ' · <b>Técnico:</b> ' + esc(nomeTec(tec, '')) : ''} · valores <b>sem IVA</b></div>
       <div class="noprint" style="margin:10px 0;"><button onclick="baixarCSV()" style="padding:8px 14px;border:0;background:#15803d;color:#fff;border-radius:8px;font-weight:bold;cursor:pointer;">⬇ Exportar CSV (Excel)</button> <button onclick="window.print()" style="padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">🖨 Imprimir / PDF</button></div>
-      <h2>1. Resumo por técnico — OS concluídas no período (pela DATA FIM do trabalho) · receita do 1.º técnico (ou do Higor, se estiver na OS)</h2>${secSvResumo}
+      <h2>1. Resumo por técnico — OS concluídas no período (pela DATA FIM do trabalho) · receita do 1.º técnico</h2>${secSvResumo}
       <h2>2. Mês a mês por técnico (mês em que o trabalho terminou)</h2>${secMatriz}
       <h2>3. Por tipo de serviço</h2>${secPorSrv}
       <h2>4. Detalhe por OS — início, fim e horas trabalhadas (sem pausas)</h2>${secSvDet}
@@ -41143,6 +41144,484 @@ window.abrirApresentacaoGrupo = function(){
   let _ultN=-1;
   setInterval(()=>{ try{ if(!window.currentUser) return; pill(); const n=pendentes().length; if(n!==_ultN){ _ultN=n; renderSidebar(); } if(document.getElementById('ret-painel').classList.contains('on')) desenhar(); }catch(e){} }, 5000);
 })();
+</script>
+<script>
+// ════════════════════════════════════════════════════════════════════════════
+// v16.50 — COMISSÕES: novo motor (substitui o cálculo das versões anteriores)
+// ----------------------------------------------------------------------------
+// REGRAS (definidas pela direção):
+//  1. Receita = a MESMA do relatório "Receita por técnico": OS concluídas, valor s/IVA, mês da DATA FIM do
+//     trabalho, atribuída a UM técnico (hgTecReceita: técnico principal / 1.º; Higor se estiver na OS).
+//  2. Sobre essa receita abate-se o que NÃO entra no cálculo desse mês (e o relatório diz sempre porquê):
+//       • relatório não entregue / entregue depois de 5 dias a contar da data em que a OS foi iniciada
+//       • OS não aberta (iniciada) no sistema para a realização do trabalho
+//       • OS original de uma garantia → nunca mais entra, em momento algum
+//       • OS de retorno de garantia (sem cobrança) → não gera comissão
+//  3. A comissão entra no MÊS DO PAGAMENTO: trabalho feito mas ainda não recebido fica "a aguardar" e
+//     entra no mês em que for recebido.
+//  4. Garantia: se a comissão da OS original JÁ tinha sido paga (mês anterior ao da garantia), o valor é
+//     abatido ao que se paga no mês da garantia; se não chegar, o saldo transita e é abatido nos meses seguintes.
+// ════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+  window.HG_COMISSAO_PRAZO_REL_DIAS = 5;                       // dias, a contar da data em que a OS foi iniciada
+  window.HG_TEC_PRIORITARIOS = [];                               // v16.50 — o Higor deixa de ficar com a receita/comissão de OS de outros técnicos
+  const CORTE = ()=> (window.HG_OS_CORTE||'2026-10-01');
+  const INICIO = ()=> CORTE().slice(0,7);                       // primeiro mês do novo sistema de comissões
+
+  // ── utilitários ──────────────────────────────────────────────
+  const p2=n=>String(n).padStart(2,'0');
+  const num=v=>{ const n=parseFloat(String(v==null?0:v).replace(',','.')); return isNaN(n)?0:n; };
+  const r2=v=>Math.round((+v||0)*100)/100;
+  const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const norm=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+  const fmtN=v=>(typeof fmt==='function')?fmt(v):(Math.round(v*100)/100).toFixed(2).replace('.',',');
+  const eur=v=>(v<0?'−':'')+'€'+fmtN(Math.abs(v));
+  const dISO=d=>{
+    if(d==null||d==='') return '';
+    if(typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    const x=new Date(d); if(isNaN(x)) return String(d).slice(0,10);
+    return x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate());
+  };
+  const fmtD=d=>d?String(d).slice(0,10).split('-').reverse().join('/'):'—';
+  const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const MES3=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const nomeMes=m=>{ if(!m) return '—'; const [y,mm]=m.split('-'); return MESES[(+mm)-1]+' '+y; };
+  const nextMes=m=>{ const [y,mm]=m.split('-').map(Number); const d=new Date(y,mm,1); return d.getFullYear()+'-'+p2(d.getMonth()+1); };
+  const pct=t=>(Math.round(t*1000)/10).toString().replace('.',',')+'%';
+
+  // data (AAAA-MM-DD) em que a OS foi INICIADA (é daqui que se contam os 5 dias do relatório)
+  window.hgInicioOSData=function(o){
+    if(o && o.iniciadoEm){ const d=dISO(o.iniciadoEm); if(d) return d; }
+    return String((o&&o.data)||'').slice(0,10);
+  };
+
+  // ── avaliação do relatório (prazo de 5 dias desde o início da OS) ──
+  function avalRelatorio(o){
+    const d=String(o.data||'').slice(0,10);
+    if(!d || d<CORTE()) return {ok:true};                      // OS anteriores ao arranque: regras não se aplicam
+    if(!(o.iniciadoEm||o.horaIniReal)) return {perm:true, grupo:'aberta', txt:'OS não foi aberta (iniciada) no sistema para a realização do trabalho'};
+    const dias=window.HG_COMISSAO_PRAZO_REL_DIAS, ini=window.hgInicioOSData(o);
+    const limMs=new Date(ini+'T23:59:59').getTime()+dias*86400000, limTxt=fmtD(dISO(limMs));
+    const t=(typeof window.hgRelDisponibilizadoEm==='function')?window.hgRelDisponibilizadoEm(o):null;
+    if(t===null){
+      if(Date.now()>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório não entregue à administração no prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};
+      return {pend:true, grupo:'pendente', txt:'Relatório ainda por entregar — prazo até '+limTxt+' ('+dias+' dias desde o início da OS, '+fmtD(ini)+')'};
+    }
+    if(t>0 && t>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório entregue a '+fmtD(dISO(t))+', fora do prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};
+    return {ok:true};
+  }
+  // compatibilidade com código antigo
+  window.hgComissaoMotivoRegras=function(o){ const a=avalRelatorio(o); return (a.perm||a.pend)?a.txt:''; };
+
+  // ════════════════════════════════════════════════════════════
+  //  MOTOR — uma linha por OS concluída e faturável (as mesmas da "Receita por técnico")
+  // ════════════════════════════════════════════════════════════
+  let _cache=null;
+  function motor(force){
+    if(!force && _cache && Date.now()-_cache.t<2000) return _cache.v;
+    const v=construir(); _cache={t:Date.now(),v}; return v;
+  }
+  function construir(){
+    const DB=window.DB||{}, ordens=DB.ordens||[], users=DB.users||[], recibos=DB.recibos||[];
+    const reciboDe={}; recibos.forEach(r=>{ if(r.osId && !reciboDe[r.osId]) reciboDe[r.osId]=r; });
+    const reciboPago={}; recibos.forEach(r=>{ if(r.osId && r.status==='paid' && !reciboPago[r.osId]) reciboPago[r.osId]=r; });
+    const srvNome=o=>{ const s=(DB.servicos||[]).find(x=>x.id===o.servicoId); return (s&&s.nome)||o.servicoNome||''; };
+    const cliNome=o=>o.clienteNomeSnapshot||o.clienteNome||((DB.clientes||[]).find(c=>c.id===o.clienteId)||{}).nome||'';
+    const recs=[];
+    ordens.forEach(o=>{
+      if(!(o.estado==='concluida'||o.estado==='os_fechada')) return;
+      if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;   // = Receita por técnico
+      const rc=reciboDe[o.id];
+      const V=window.hgValorOS(o,rc), net=V.net||0;
+      const owner=window.hgTecReceita(o,(rc&&rc.techId)||'__sem__')||'__sem__';
+      const dataFim=window.hgDataFimOS(o)||String(o.data||'').slice(0,10);
+      const pago=!!window.hgOSRecebida(o);
+      let dataPag='';
+      if(pago){
+        const rp=reciboPago[o.id], pag=o.pagamento||{};
+        dataPag=String(o.pagoEm||(rp&&(rp.pagoEm||rp.date))||pag.confirmadoEm||pag.data||o.concluidoEm||o.data||'').slice(0,10);
+        if(/^\d{4}-\d{2}-\d{2}/.test(dataPag)===false) dataPag=dataFim;
+      }
+      const mesTrab=dataFim.slice(0,7), mesPag=dataPag?dataPag.slice(0,7):'';
+      const taxa=window.hgTaxaOS(o);
+      const garRetorno=(o.garantia===true && !o.garantiaComCobranca);
+      recs.push({id:o.id, o, owner, cliente:cliNome(o), clienteId:o.clienteId||'', servico:srvNome(o),
+        net, taxa, com:r2(net*taxa), dataFim, mesTrab, inicio:window.hgInicioOSData(o), dataOS:String(o.data||'').slice(0,10),
+        pago, dataPag, mesPag, mesCom: pago ? (mesPag>mesTrab?mesPag:mesTrab) : null,
+        garRetorno, gar:null, estado:'conta', grupo:'', motivo:''});
+    });
+    const porId={}; recs.forEach(r=>{ porId[r.id]=r; });
+
+    // ── garantias: ligar cada garantia à OS original (OS original indicada; senão último trabalho do mesmo cliente) ──
+    ordens.forEach(g=>{
+      if(g.garantia!==true || g.garantiaComCobranca) return;
+      if(['cancelada','perdida','rascunho'].includes(g.estado)) return;
+      const dg=String(g.data||'').slice(0,10); if(!dg) return;
+      let orig=g.osOriginalId?porId[g.osOriginalId]:null, inferido=false;
+      if(!orig){
+        const cn=norm(g.clienteNomeSnapshot||g.clienteNome||((DB.clientes||[]).find(c=>c.id===g.clienteId)||{}).nome);
+        const cand=recs.filter(r=>!r.garRetorno && r.id!==g.id && r.dataFim<=dg &&
+          ((g.clienteId && r.clienteId===g.clienteId) || (cn && norm(r.cliente)===cn))).sort((a,b)=>a.dataFim<b.dataFim?1:-1);
+        if(cand.length){ orig=cand[0]; inferido=true; }
+      }
+      if(!orig) return;
+      if(!orig.gar || dg<orig.gar.data) orig.gar={gid:g.id, data:dg, mes:dg.slice(0,7), inferido, cliente:g.clienteNomeSnapshot||g.clienteNome||orig.cliente};
+    });
+
+    // ── estado de cada OS ──
+    recs.forEach(r=>{
+      const ex=(g,t)=>{ r.estado='excluida'; r.grupo=g; r.motivo=t; };
+      if(r.garRetorno){ ex('garantia_retorno','OS de retorno de garantia (sem cobrança): não gera comissão'); return; }
+      const av=avalRelatorio(r.o);
+      if(av.perm){ ex(av.grupo,av.txt); return; }
+      if(!r.net){ ex('semvalor','Sem valor registado na OS (receita €0,00)'); return; }
+      const creditadaAntes = r.mesCom && r.gar && r.mesCom<r.gar.mes;
+      if(r.gar && !creditadaAntes){
+        ex('garantia','OS original da garantia '+r.gar.gid+' (aberta a '+fmtD(r.gar.data)+')'+(r.gar.inferido?' — OS original não indicada na garantia, assumido o último trabalho deste cliente':'')+': nunca entra no cálculo');
+        return;
+      }
+      if(av.pend){ r.estado='pendente'; r.grupo='pendente'; r.motivo=av.txt; return; }
+      if(r.mesCom && r.mesCom<INICIO()){ ex('presistema','Recebida em '+nomeMes(r.mesCom)+', antes do arranque do novo cálculo ('+fmtD(CORTE())+'): comissão já tratada'); return; }
+      if(!r.pago){ r.estado='transita'; r.grupo='transita'; r.motivo='Ainda não recebida — entra na comissão do mês em que for recebida'; return; }
+      r.estado='conta'; r.grupo='conta';
+      if(creditadaAntes) r.deducao={mes:r.gar.mes, valor:r.com, gid:r.gar.gid, data:r.gar.data, inferido:r.gar.inferido, cliente:r.gar.cliente};
+    });
+    return {recs, users, agg:{}, t:Date.now()};
+  }
+
+  // ── acumulados por técnico/mês + saldo de deduções que transita ──
+  function agg(uid,M){
+    if(M.agg[uid]) return M.agg[uid];
+    const br={}, de={};
+    M.recs.forEach(r=>{
+      if(r.owner!==uid || r.estado!=='conta') return;
+      br[r.mesCom]=r2((br[r.mesCom]||0)+r.com);
+      if(r.deducao) de[r.deducao.mes]=r2((de[r.deducao.mes]||0)+r.deducao.valor);
+    });
+    const ks=Object.keys(br).concat(Object.keys(de)).sort();
+    return (M.agg[uid]={br,de,first:ks[0]||null});
+  }
+  function linha(uid,mes,M){
+    const A=agg(uid,M), zero={bruto:0,ded:0,dividaIn:0,liquido:0,aPagar:0,dividaOut:0};
+    if(!A.first || mes<A.first) return zero;
+    let m=A.first, div=0, row=zero;
+    for(let i=0;i<240;i++){
+      const bruto=A.br[m]||0, ded=A.de[m]||0, liquido=r2(bruto-ded-div);
+      row={bruto,ded,dividaIn:div,liquido,aPagar:Math.max(0,liquido),dividaOut:Math.max(0,-liquido)};
+      if(m>=mes) break;
+      div=row.dividaOut; m=nextMes(m);
+    }
+    return row;
+  }
+
+  // ── dados de um técnico num mês ──
+  function dadosMes(uid,mes,M){
+    M=M||motor();
+    const meus=M.recs.filter(r=>r.owner===uid);
+    const trab=meus.filter(r=>r.mesTrab===mes);                                  // = Receita por técnico do mês
+    const receita={n:trab.length, net:r2(trab.reduce((a,r)=>a+r.net,0))};
+    const G=(f)=>{ const l=trab.filter(f); return {n:l.length, net:r2(l.reduce((a,r)=>a+r.net,0)), itens:l}; };
+    const exc={
+      relatorio:G(r=>r.estado==='excluida'&&r.grupo==='relatorio'),
+      aberta:G(r=>r.estado==='excluida'&&r.grupo==='aberta'),
+      garantia:G(r=>r.estado==='excluida'&&r.grupo==='garantia'),
+      garantia_retorno:G(r=>r.estado==='excluida'&&r.grupo==='garantia_retorno'),
+      semvalor:G(r=>r.estado==='excluida'&&r.grupo==='semvalor'),
+      presistema:G(r=>r.estado==='excluida'&&r.grupo==='presistema'),
+    };
+    const pendente=G(r=>r.estado==='pendente');
+    const transita=G(r=>r.estado==='transita' || (r.estado==='conta' && r.mesCom>mes));
+    const doMes=G(r=>r.estado==='conta' && r.mesCom===mes);
+    const entradas=meus.filter(r=>r.estado==='conta' && r.mesCom===mes).sort((a,b)=>a.dataFim<b.dataFim?-1:(a.dataFim>b.dataFim?1:(a.id<b.id?-1:1)));
+    const anteriores=entradas.filter(r=>r.mesTrab<mes);
+    const base=r2(entradas.reduce((a,r)=>a+r.net,0));
+    const L=linha(uid,mes,M);
+    const deducoes=meus.filter(r=>r.estado==='conta' && r.deducao && r.deducao.mes===mes);
+    return {uid,mes,trab,receita,exc,pendente,transita,doMes,entradas,anteriores,base,bruto:L.bruto,deducoes,
+            totalDed:L.ded, dividaIn:L.dividaIn, liquido:L.liquido, aPagar:L.aPagar, dividaOut:L.dividaOut};
+  }
+  window.hgComissaoDados=function(uid,mes){ return dadosMes(uid,mes); };
+
+  // ── lista de técnicos a mostrar ──
+  function tecnicos(M){
+    M=M||motor();
+    const out={};
+    (M.users||[]).filter(u=>u.role==='tecnico' && u.active!==false).forEach(u=>{ out[u.id]={id:u.id,name:u.name}; });
+    M.recs.forEach(r=>{ if(r.owner && !out[r.owner]){ const u=(M.users||[]).find(x=>x.id===r.owner); out[r.owner]={id:r.owner,name:r.owner==='__sem__'?'Sem técnico atribuído':((u&&u.name)||r.owner)}; } });
+    return Object.values(out).sort((a,b)=>String(a.name).localeCompare(String(b.name),'pt'));
+  }
+  window.hgFechoTecnicos=function(){ return tecnicos(); };
+
+  // ── compatibilidade com o ecrã do técnico ("Meu desempenho") e outros ──
+  window.hgEstornosGarantia=function(uid,periodo){
+    return dadosMes(uid,periodo).deducoes.map(r=>({garantiaId:r.deducao.gid, origId:r.id, data:r.deducao.data, cliente:r.cliente, valor:r.deducao.valor, inferido:r.deducao.inferido, mesPago:r.mesCom}));
+  };
+  window.hgComissaoTecnico=function(uid,periodo){
+    const d=dadosMes(uid,periodo);
+    const os=d.entradas.map(r=>({id:r.id,data:r.dataFim,mes:r.mesCom,cliente:r.cliente,servico:r.servico,net:r.net,taxa:r.taxa,com:r.com,servicoId:r.o.servicoId,mesTrab:r.mesTrab,dataPag:r.dataPag}));
+    const estornos=window.hgEstornosGarantia(uid,periodo);
+    return {os, base:d.base, taxa:d.base?d.bruto/d.base:0, bruto:d.bruto, estornos, totalEstorno:d.totalDed, saldoAnterior:d.dividaIn, saldoSeguinte:d.dividaOut, total:d.aPagar};
+  };
+  // OS do mês de trabalho que NÃO entram (ou ainda não entram) na comissão, com o motivo
+  window.hgComissaoExcluidas=function(mes){
+    const M=motor(), out=[];
+    M.recs.forEach(r=>{
+      if(r.mesTrab!==mes) return;
+      let tipo='', motivo=r.motivo;
+      if(r.estado==='excluida') tipo='excluida';
+      else if(r.estado==='pendente') tipo='pendente';
+      else if(r.estado==='transita') tipo='transita';
+      else if(r.estado==='conta' && r.mesCom>mes){ tipo='transita'; motivo='Recebida a '+fmtD(r.dataPag)+' — entra na comissão de '+nomeMes(r.mesCom); }
+      else return;
+      out.push({id:r.id,data:r.dataFim,cliente:r.cliente,servico:r.servico,motivo,owner:r.owner,tipo,net:r.net,inicio:r.inicio});
+    });
+    return out.sort((a,b)=>a.data<b.data?-1:1);
+  };
+
+  // ════════════════════════════════════════════════════════════
+  //  APRESENTAÇÃO (ecrã e impressão partilham o mesmo HTML)
+  // ════════════════════════════════════════════════════════════
+  const TH='padding:5px 6px;border-bottom:1.5px solid #94a3b8;text-align:left;font-size:11px;color:#475569;white-space:nowrap;';
+  const TD='padding:5px 6px;border-bottom:1px solid #e2e8f0;vertical-align:top;font-size:12px;';
+  const R='text-align:right;';
+
+  function tabelaEntradas(list,mes,comPag){
+    if(!list.length) return '<div style="font-size:12px;color:#64748b;padding:6px 0;">Nenhuma OS entra na comissão deste mês.</div>';
+    const tb=list.reduce((a,r)=>a+r.net,0), tc=list.reduce((a,r)=>a+r.com,0);
+    const body=list.map(r=>{
+      const orig=(r.mesTrab<mes)?'<span style="color:#b45309;font-weight:700;">Transitada de '+MES3[+r.mesTrab.slice(5)-1]+' '+r.mesTrab.slice(0,4)+'</span>':'Do próprio mês';
+      return `<tr><td style="${TD}">${esc(r.id)}</td><td style="${TD}">${esc(r.cliente)}</td><td style="${TD}">${esc(r.servico||'—')}</td>
+        <td style="${TD}">${fmtD(r.dataFim)}</td>${comPag?`<td style="${TD}">${fmtD(r.dataPag)}</td><td style="${TD}">${orig}</td>`:''}
+        <td style="${TD}${R}">${eur(r.net)}</td><td style="${TD}${R}">${pct(r.taxa)}${(typeof hgBonusSabado==='function'&&hgBonusSabado({data:r.dataOS,servicoId:r.o.servicoId}))?' 📅':''}</td><td style="${TD}${R}font-weight:700;">${eur(r.com)}</td></tr>`;
+    }).join('');
+    return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr>
+      <th style="${TH}">OS</th><th style="${TH}">Cliente</th><th style="${TH}">Serviço</th><th style="${TH}">Fim do trabalho</th>${comPag?`<th style="${TH}">Recebida em</th><th style="${TH}">Origem</th>`:''}
+      <th style="${TH}${R}">Valor s/IVA</th><th style="${TH}${R}">%</th><th style="${TH}${R}">Comissão</th></tr></thead><tbody>${body}</tbody>
+      <tfoot><tr><td colspan="${comPag?6:4}" style="padding:6px;font-weight:800;">Total (${list.length} OS)</td><td style="padding:6px;${R}font-weight:800;">${eur(tb)}</td><td></td><td style="padding:6px;${R}font-weight:800;">${eur(tc)}</td></tr></tfoot></table></div>`;
+  }
+
+  const LABEL={
+    relatorio:['Relatório não entregue / entregue fora do prazo de '+5+' dias (contados desde o início da OS)','#b91c1c'],
+    aberta:['OS não aberta (iniciada) no sistema para a realização do trabalho','#b91c1c'],
+    garantia:['OS original de garantia — nunca entra no cálculo','#7c3aed'],
+    garantia_retorno:['OS de retorno de garantia (sem cobrança, sem valor)','#7c3aed'],
+    semvalor:['OS sem valor registado','#64748b'],
+    presistema:['Recebida antes do arranque do novo cálculo (já tratada)','#64748b'],
+  };
+
+  function conciliacaoHtml(d){
+    const dias=window.HG_COMISSAO_PRAZO_REL_DIAS;
+    const linhas=[];
+    const add=(sinal,txt,n,v,cor,nota)=>linhas.push(`<tr><td style="${TD}width:26px;font-weight:800;color:${cor||'#0f172a'};">${sinal}</td><td style="${TD}">${txt}${nota?`<div style="font-size:11px;color:#64748b;">${nota}</div>`:''}</td><td style="${TD}${R}">${n}</td><td style="${TD}${R}font-weight:700;color:${cor||'#0f172a'};">${eur(v)}</td></tr>`);
+    add('',`<b>Receita por técnico</b> — OS concluídas em ${nomeMes(d.mes)} (s/IVA)`,d.receita.n,d.receita.net,'#0f172a','Igual ao relatório “Receita por técnico” do mesmo mês');
+    Object.keys(LABEL).forEach(k=>{ const g=d.exc[k]; if(g.n) add('−',LABEL[k][0].replace(/ de 5 dias/,' de '+dias+' dias'),g.n,-g.net,LABEL[k][1],'Definitivo — não volta a entrar'); });
+    if(d.pendente.n) add('−','Relatório ainda dentro do prazo',d.pendente.n,-d.pendente.net,'#b45309','Ainda pode entrar se o relatório for entregue a tempo');
+    if(d.transita.n) add('−','Ainda não recebidas (ou recebidas em mês seguinte)',d.transita.n,-d.transita.net,'#b45309','Não se perdem: entram na comissão do mês do pagamento');
+    const ant=d.anteriores; const antNet=r2(ant.reduce((a,r)=>a+r.net,0));
+    if(ant.length) add('+','Trabalhos de meses anteriores recebidos em '+nomeMes(d.mes),ant.length,antNet,'#15803d','Entram agora por terem sido pagos neste mês');
+    linhas.push(`<tr style="background:#f1f5f9;"><td style="${TD}font-weight:800;">=</td><td style="${TD}font-weight:800;">Receita que conta para a comissão de ${nomeMes(d.mes)}</td><td style="${TD}${R}font-weight:800;">${d.entradas.length}</td><td style="${TD}${R}font-weight:800;">${eur(d.base)}</td></tr>`);
+    return `<table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${TH}"></th><th style="${TH}">Da receita do técnico até à base da comissão</th><th style="${TH}${R}">Nº OS</th><th style="${TH}${R}">Valor s/IVA</th></tr></thead><tbody>${linhas.join('')}</tbody></table>`;
+  }
+
+  function calculoHtml(d){
+    const row=(t,v,cor,b)=>`<div style="display:flex;justify-content:space-between;padding:3px 0;${b?'font-weight:800;font-size:14px;border-top:1.5px solid #0f172a;margin-top:4px;padding-top:6px;':''}color:${cor||'#0f172a'};"><span>${t}</span><span>${v}</span></div>`;
+    let dedHtml='';
+    if(d.deducoes.length){
+      dedHtml=`<div style="margin-top:8px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px;">
+        <div style="font-weight:800;color:#991b1b;font-size:12px;margin-bottom:4px;">🛡️ Garantias — comissão já paga que é abatida</div>
+        <table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${TH}">Garantia</th><th style="${TH}">OS original</th><th style="${TH}">Cliente</th><th style="${TH}">Comissão paga em</th><th style="${TH}${R}">Valor abatido</th></tr></thead><tbody>
+        ${d.deducoes.map(r=>`<tr><td style="${TD}">${esc(r.deducao.gid)} <span style="color:#64748b;">(${fmtD(r.deducao.data)})</span></td><td style="${TD}">${esc(r.id)}${r.deducao.inferido?' <span title="OS original não indicada na garantia: assumido o último trabalho deste cliente">⚠️ a confirmar</span>':''}</td><td style="${TD}">${esc(r.cliente)}</td><td style="${TD}">${nomeMes(r.mesCom)}</td><td style="${TD}${R}font-weight:700;color:#991b1b;">−${eur(r.deducao.valor).replace('€','€')}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    }
+    return `<div style="max-width:460px;margin-left:auto;margin-top:8px;font-size:13px;">
+      ${row('Comissão bruta do mês (soma da tabela acima)',eur(d.bruto))}
+      ${d.totalDed?row('(−) Garantias: comissão já paga a abater',eur(-d.totalDed),'#991b1b'):''}
+      ${d.dividaIn?row('(−) Saldo de garantias de meses anteriores ainda por descontar',eur(-d.dividaIn),'#991b1b'):''}
+      ${row('Comissão a pagar em '+nomeMes(d.mes),eur(d.aPagar),'#15803d',true)}
+      ${d.dividaOut?row('Saldo de garantias que ainda fica por descontar nos meses seguintes',eur(d.dividaOut),'#b45309'):''}
+    </div>${dedHtml}`;
+  }
+
+  function detalheForaHtml(d){
+    const itens=[];
+    const add=(r,sit,cor,motivo)=>itens.push({r,sit,cor,motivo});
+    d.trab.forEach(r=>{
+      if(r.estado==='excluida') add(r,'Não entra — definitivo','#b91c1c',r.motivo);
+      else if(r.estado==='pendente') add(r,'Aguarda relatório','#b45309',r.motivo);
+      else if(r.estado==='transita') add(r,'Aguarda pagamento','#b45309',r.motivo);
+      else if(r.estado==='conta' && r.mesCom>d.mes) add(r,'Entra mais tarde','#b45309','Recebida a '+fmtD(r.dataPag)+' — entra na comissão de '+nomeMes(r.mesCom));
+    });
+    if(!itens.length) return '<div style="font-size:12px;color:#15803d;padding:4px 0;">✅ Todas as OS do mês entram na comissão (ou já entraram).</div>';
+    const ord={'#b91c1c':0,'#b45309':1};
+    itens.sort((a,b)=>(ord[a.cor]-ord[b.cor])||(a.r.dataFim<b.r.dataFim?-1:1));
+    return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${TH}">OS</th><th style="${TH}">Cliente</th><th style="${TH}">Serviço</th><th style="${TH}">Início da OS</th><th style="${TH}">Fim</th><th style="${TH}${R}">Valor s/IVA</th><th style="${TH}">Situação</th><th style="${TH}">Motivo</th></tr></thead><tbody>
+      ${itens.map(({r,sit,cor,motivo})=>`<tr><td style="${TD}">${esc(r.id)}</td><td style="${TD}">${esc(r.cliente)}</td><td style="${TD}">${esc(r.servico||'—')}</td><td style="${TD}">${fmtD(r.inicio)}</td><td style="${TD}">${fmtD(r.dataFim)}</td><td style="${TD}${R}">${eur(r.net)}</td><td style="${TD}font-weight:700;color:${cor};white-space:nowrap;">${sit}</td><td style="${TD}color:${cor};">${esc(motivo)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  const SEC='font-weight:800;font-size:13px;margin:14px 0 4px;color:#0f2447;';
+  function cartaoTecnicoHtml(t,mes,paraImprimir){
+    const d=dadosMes(t.id,mes);
+    const btn=paraImprimir?'':`<button class="btn btn-ghost btn-sm" onclick="hgComissaoImprimir('${t.id}')">🖨️ Imprimir</button>`;
+    return `<div class="comm-card" style="margin-bottom:18px;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;page-break-inside:auto;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="font-weight:800;font-size:16px;">${esc(t.name)}</div>
+        <span class="badge badge-green" style="font-size:13px;">A pagar em ${MES3[+mes.slice(5)-1]}: ${eur(d.aPagar)}</span>
+        <div style="margin-left:auto;">${btn}</div></div>
+      <div style="${SEC}">1) Receita → base da comissão</div>${conciliacaoHtml(d)}
+      <div style="${SEC}">2) Trabalhos que entram na comissão de ${nomeMes(mes)}</div>${tabelaEntradas(d.entradas,mes,true)}
+      <div style="${SEC}">3) Cálculo do valor a pagar</div>${calculoHtml(d)}
+      <div style="${SEC}">4) OS de ${nomeMes(mes)} que não entram (ou ainda não entram) — e porquê</div>${detalheForaHtml(d)}
+    </div>`;
+  }
+
+  function regrasHtml(){
+    const c=(typeof hgComissaoCfg==='function')?hgComissaoCfg():{padrao:.05,especial:.02,sabado:.1};
+    const dias=window.HG_COMISSAO_PRAZO_REL_DIAS;
+    return `<ul style="margin:4px 0 0 18px;padding:0;font-size:12px;line-height:1.55;">
+      <li><b>Receita</b>: igual à do relatório “Receita por técnico” — OS concluídas no mês (data de fim do trabalho), valor s/IVA, atribuída a um só técnico (técnico principal/1.º da OS).</li>
+      <li><b>Percentagens</b>: ${pct(c.especial)} em recuperação de tubagem e impermeabilização; ${pct(c.padrao)} nos restantes serviços; +${pct(c.sabado)} na deteção de fuga ao sábado (📅).</li>
+      <li><b>Mês da comissão = mês do pagamento</b>: trabalho feito e ainda não recebido não entra; passa a entrar no mês em que for recebido.</li>
+      <li><b>Relatório</b>: tem de estar entregue à administração até <b>${dias} dias a contar da data em que a OS foi iniciada</b>. Fora do prazo, ou sem OS aberta no sistema, a comissão dessa OS é retirada definitivamente.</li>
+      <li><b>Garantia</b>: a OS original nunca mais entra no cálculo. Se a comissão já tinha sido paga, é abatida ao valor a pagar no mês da garantia; se não chegar, o saldo é abatido nos meses seguintes.</li>
+      <li>OS recebidas antes de ${fmtD(CORTE())} ficam fora deste cálculo (já tratadas). Cada OS conta para um único técnico.</li></ul>`;
+  }
+
+  function resumoMesHtml(tecs,mes){
+    const rows=tecs.map(t=>({t,d:dadosMes(t.id,mes)})).filter(x=>x.d.receita.n||x.d.entradas.length||x.d.deducoes.length||x.d.dividaIn||x.d.aPagar);
+    if(!rows.length) return '';
+    const tot=rows.reduce((a,x)=>({rec:a.rec+x.d.receita.net,base:a.base+x.d.base,br:a.br+x.d.bruto,ap:a.ap+x.d.aPagar}),{rec:0,base:0,br:0,ap:0});
+    return `<table style="width:100%;border-collapse:collapse;margin-bottom:6px;"><thead><tr><th style="${TH}">Técnico</th><th style="${TH}${R}">Receita por técnico</th><th style="${TH}${R}">Base da comissão</th><th style="${TH}${R}">Comissão bruta</th><th style="${TH}${R}">Garantias abatidas</th><th style="${TH}${R}">A pagar</th></tr></thead><tbody>
+      ${rows.map(({t,d})=>{ const ab=r2(d.bruto-d.aPagar); return `<tr><td style="${TD}font-weight:700;">${esc(t.name)}</td><td style="${TD}${R}">${eur(d.receita.net)}</td><td style="${TD}${R}">${eur(d.base)}</td><td style="${TD}${R}">${eur(d.bruto)}</td><td style="${TD}${R}color:#991b1b;">${ab>0?'−'+eur(ab):'–'}</td><td style="${TD}${R}font-weight:800;color:#15803d;">${eur(d.aPagar)}</td></tr>`; }).join('')}
+      </tbody><tfoot><tr><td style="padding:6px;font-weight:800;">Total</td><td style="padding:6px;${R}font-weight:800;">${eur(tot.rec)}</td><td style="padding:6px;${R}font-weight:800;">${eur(tot.base)}</td><td style="padding:6px;${R}font-weight:800;">${eur(tot.br)}</td><td></td><td style="padding:6px;${R}font-weight:800;color:#15803d;">${eur(tot.ap)}</td></tr></tfoot></table>`;
+  }
+
+  // corpo completo do relatório do mês (técnico opcional)
+  function corpoHtml(mes,fTec,paraImprimir){
+    const tecs=tecnicos().filter(t=>!fTec||t.id===fTec);
+    const ativos=tecs.filter(t=>{ const d=dadosMes(t.id,mes); return fTec || d.receita.n||d.entradas.length||d.deducoes.length||d.dividaIn; });
+    return `<div style="${SEC}margin-top:0;">Resumo de ${nomeMes(mes)}</div>${resumoMesHtml(ativos,mes)||'<div class="empty">Sem trabalhos neste mês.</div>'}
+      <details ${paraImprimir?'open':''} style="margin:8px 0 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;"><summary style="cursor:pointer;font-weight:700;font-size:12px;">📋 Regras aplicadas neste cálculo</summary>${regrasHtml()}</details>
+      ${ativos.map(t=>cartaoTecnicoHtml(t,mes,paraImprimir)).join('')}`;
+  }
+  const PRINT_CSS='body{font-family:Arial,sans-serif;padding:14px;color:#0f172a;font-size:12px}table{width:100%;border-collapse:collapse}tr{page-break-inside:avoid}.comm-card{page-break-inside:auto}.badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:800}h1{font-size:18px;margin:0}.sub{color:#64748b;margin:2px 0 12px}@page{size:A4 landscape;margin:9mm}';
+  function docHtml(titulo,sub,corpo){
+    return '<!doctype html><html><head><meta charset="utf-8"><title>'+esc(titulo)+'</title><style>'+PRINT_CSS+'</style></head><body><h1>'+esc(titulo)+'</h1><div class="sub">'+sub+' · emitido a '+new Date().toLocaleString('pt-PT')+'</div>'+corpo+'</body></html>';
+  }
+  const periodoAtual=()=>{ try{ return _commPeriodo; }catch(e){ return new Date().toISOString().slice(0,7); } };
+
+  // ── imprimir: relatório do mês (todos os técnicos ou só um) ──
+  window.hgComissaoImprimir=function(uid){
+    const mes=periodoAtual(), fTec=uid||'';
+    const nome=fTec?((tecnicos().find(t=>t.id===fTec)||{}).name||''):'Todos os técnicos';
+    hgImprimirHTML(docHtml('Relatório de comissões — '+nomeMes(mes),esc(nome),corpoHtml(mes,fTec,true)));
+  };
+  window.hgFechoImprimir=function(){ window.hgComissaoImprimir(window._commTec||''); };
+  window.hgFechoHtml=function(periodo,paraImprimir){ return corpoHtml(periodo,window._commTec||'',!!paraImprimir); };
+
+  // ── OS que não entraram, por técnico ──
+  function foraHtml(mes,fTec,paraImprimir){
+    const tecs=tecnicos().filter(t=>!fTec||t.id===fTec);
+    const blocos=tecs.map(t=>{ const d=dadosMes(t.id,mes); const n=d.trab.filter(r=>r.estado!=='conta'||r.mesCom>mes).length; if(!n) return ''; return `<div style="margin-top:10px;page-break-inside:avoid;"><div style="font-weight:800;font-size:13px;margin-bottom:3px;">${esc(t.name)} <span style="font-weight:600;color:#92400e;">(${n} OS)</span></div>${detalheForaHtml(d)}</div>`; }).join('');
+    if(!blocos) return '';
+    if(paraImprimir) return `<div style="margin-top:6px;"><div style="font-size:14px;font-weight:800;">⚠️ OS de ${nomeMes(mes)} que não entraram (ou ainda não entram) na comissão — por técnico</div>${blocos}</div>`;
+    return `<details style="margin-top:6px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px;font-size:12px;"><summary style="cursor:pointer;font-weight:700;display:flex;align-items:center;gap:8px;"><span style="flex:1;">⚠️ OS que não entram na comissão — lista por técnico, com motivo</span><button type="button" class="btn btn-ghost btn-sm" onclick="event.preventDefault();event.stopPropagation();hgExcluidasImprimir()">🖨️ Imprimir</button></summary>${blocos}</details>`;
+  }
+  window.hgExcluidasPorOperadorHtml=function(periodo,paraImprimir){ return foraHtml(periodo,window._commTec||'',!!paraImprimir); };
+  window._commExcluidasHtml=function(){ return foraHtml(periodoAtual(),window._commTec||'',false); };
+  window.hgExcluidasImprimir=function(){ const mes=periodoAtual(); hgImprimirHTML(docHtml('OS que não entram na comissão — '+nomeMes(mes),'Lista por técnico, com motivo',foraHtml(mes,window._commTec||'',true)||'<p>Todas as OS do mês entram na comissão.</p>')); };
+
+  // ── resumo do ano (valor a pagar por mês) ──
+  function resumoAnoHtml(ano,paraImprimir){
+    const M=motor(), fTec=window._commTec||'';
+    const tecs=tecnicos(M).filter(t=>(!fTec||t.id===fTec) && M.recs.some(r=>r.owner===t.id && (r.estado==='conta'||r.estado==='excluida'||r.estado==='transita')) );
+    const cur=periodoAtual();
+    const totCol={}; let totAll=0;
+    const linhas=[]; for(let m=1;m<=12;m++){
+      const mes=ano+'-'+p2(m); let tm=0;
+      const cels=tecs.map(t=>{ const v=linha(t.id,mes,M).aPagar; tm+=v; totCol[t.id]=(totCol[t.id]||0)+v; return `<td style="${TD}${R}">${v?eur(v):'<span style="color:#94a3b8">–</span>'}</td>`; }).join('');
+      totAll+=tm;
+      linhas.push(`<tr ${paraImprimir?'':`onclick="_commIrMes('${mes}')" style="cursor:pointer;${mes===cur?'background:#eff6ff;font-weight:700;':''}"`}><td style="${TD}">${MES3[m-1]} ${ano}</td>${cels}<td style="${TD}${R}font-weight:700;">${tm?eur(tm):'–'}</td></tr>`);
+    }
+    return `<div class="comm-card" style="margin-bottom:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;"><div style="font-weight:800;font-size:14px;">📊 Comissão a pagar — ${ano}, mês a mês</div>
+      <div style="font-size:11px;color:#64748b;">${paraImprimir?'':'(clique num mês para ver o detalhe) · '}já com garantias abatidas</div>
+      ${paraImprimir?'':`<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="hgComissaoImprimirAno()">🖨️ Imprimir ano</button>`}</div>
+      <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${TH}">Mês</th>${tecs.map(t=>`<th style="${TH}${R}">${esc(t.name)}</th>`).join('')}<th style="${TH}${R}">Total</th></tr></thead><tbody>${linhas.join('')}</tbody>
+      <tfoot><tr><td style="padding:6px;font-weight:800;">Ano</td>${tecs.map(t=>`<td style="padding:6px;${R}font-weight:800;">${eur(totCol[t.id]||0)}</td>`).join('')}<td style="padding:6px;${R}font-weight:800;color:#15803d;">${eur(totAll)}</td></tr></tfoot></table></div></div>`;
+  }
+  window._commResumoHtml=function(){ return resumoAnoHtml(periodoAtual().slice(0,4),false); };
+  window.hgComissaoImprimirAno=function(){ const ano=periodoAtual().slice(0,4); hgImprimirHTML(docHtml('Comissões a pagar — '+ano,'Mês a mês, com garantias abatidas',resumoAnoHtml(ano,true))); };
+
+  // ── tabela usada no ecrã do técnico ("Meu desempenho") ──
+  window._commTabelaOS=function(c){
+    const list=(c.os||[]).map(e=>({id:e.id,cliente:e.cliente,servico:e.servico,dataFim:e.data,dataPag:e.dataPag,mesTrab:e.mesTrab||e.mes,net:e.net,taxa:e.taxa,com:e.com,dataOS:e.data,o:{servicoId:e.servicoId}}));
+    let h=list.length?tabelaEntradas(list,(c.os[0]&&c.os[0].mes)||'',false):'<div style="font-size:12px;color:var(--text3);padding:8px 0;">Sem trabalhos neste período.</div>';
+    if(c.estornos&&c.estornos.length) h+=`<div style="margin-top:10px;background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#991b1b;"><div style="font-weight:800;margin-bottom:4px;">🛡️ Garantia — valor a abater</div>${c.estornos.map(e=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${esc(e.garantiaId)} · OS ${esc(e.origId)} · ${esc(e.cliente)}</span><b>−€${fmtN(e.valor)}</b></div>`).join('')}</div>`;
+    if(c.saldoAnterior) h+=`<div style="margin-top:6px;font-size:12px;color:#991b1b;">Saldo de meses anteriores por descontar: −€${fmtN(c.saldoAnterior)}</div>`;
+    h+=`<div style="display:flex;justify-content:space-between;margin-top:8px;font-weight:800;"><span>Total a pagar</span><span style="color:var(--green);">€${fmtN(c.total)}</span></div>`;
+    if(c.saldoSeguinte) h+=`<div style="margin-top:4px;font-size:12px;color:#b45309;">Fica por descontar nos meses seguintes: €${fmtN(c.saldoSeguinte)}</div>`;
+    return h;
+  };
+
+  // ── ecrã do administrador (separador Comissões dos Relatórios) ──
+  window.renderComissoes=function(){
+    const container=document.getElementById('comm-list'); if(!container) return;
+    if(window.currentUser && window.currentUser.role==='tecnico'){ container.innerHTML=''; if(typeof navigate==='function') navigate('minha-comissao'); return; }
+    window._commDe=''; window._commAte=''; _cache=null;
+    const mes=periodoAtual(), cfg=hgComissaoCfg();
+    const inp='border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:13px;';
+    container.innerHTML=`
+      <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:10px 14px;">
+        <div><div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:3px;">👷 Técnico</div>
+          <select onchange="_commSetFiltro('_commTec',this.value)" style="${inp}font-weight:600;padding:7px 10px;"><option value="">Todos os técnicos</option>${tecnicos().map(t=>`<option value="${t.id}" ${window._commTec===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+        <div><div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:3px;">📅 Mês</div>
+          <div style="display:flex;align-items:center;gap:4px;"><button class="btn btn-ghost btn-sm" onclick="_commMudarMes(-1)">‹</button>
+          <input type="month" value="${mes}" onchange="_commIrMes(this.value)" style="${inp}font-weight:600;padding:6px 10px;">
+          <button class="btn btn-ghost btn-sm" onclick="_commMudarMes(1)">›</button></div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="hgComissaoImprimir(window._commTec||'')">🖨️ Imprimir relatório do mês</button>
+          <button class="btn btn-ghost btn-sm" onclick="hgExcluidasImprimir()">🖨️ Imprimir OS que não entram</button>
+          <button class="btn btn-ghost btn-sm" onclick="hgComissaoImprimirAno()">🖨️ Imprimir ano</button></div>
+        <div style="display:flex;align-items:flex-end;gap:8px;margin-left:auto;flex-wrap:wrap;">
+          <div><div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:3px;">% em geral</div><input id="comm-taxa-padrao" type="number" step="0.1" min="0" max="100" value="${cfg.padrao*100}" style="width:64px;${inp}"></div>
+          <div><div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:3px;">% tubagem / imperm.</div><input id="comm-taxa-esp" type="number" step="0.1" min="0" max="100" value="${cfg.especial*100}" style="width:64px;${inp}"></div>
+          <div><div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:3px;">+% sábado</div><input id="comm-taxa-sab" type="number" step="0.1" min="0" max="100" value="${cfg.sabado*100}" style="width:64px;${inp}"></div>
+          <button class="btn btn-primary btn-sm" onclick="hgComissaoGuardar()">Guardar %</button></div>
+      </div>
+      ${resumoAnoHtml(mes.slice(0,4),false)}
+      ${corpoHtml(mes,window._commTec||'',false)}
+      ${foraHtml(mes,window._commTec||'',false)}`;
+  };
+
+  // ── relatórios em prazo (técnico): contagem de 5 dias desde o início da OS ──
+  window.hgMeusRelatoriosPrazoHtml=function(uid,mes){
+    const dias=window.HG_COMISSAO_PRAZO_REL_DIAS, hoje=new Date(); hoje.setHours(0,0,0,0);
+    const td='padding:6px 4px;border-bottom:1px solid #f1f5f9;vertical-align:top;';
+    const minhas=(window.DB.ordens||[]).filter(o=>{ if(String(o.data||'').slice(0,7)!==mes) return false; try{ return window.hgTecReceita(o,'__sem__')===uid; }catch(e){ return false; } });
+    const aEntregar=[];
+    minhas.forEach(o=>{
+      if(!(o.estado==='concluida'||o.estado==='os_fechada') || o.naoExecutada) return;
+      if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;
+      if(window.hgRelDisponibilizadoEm(o)!==null) return;
+      const lim=new Date(window.hgInicioOSData(o)+'T00:00:00'); lim.setDate(lim.getDate()+dias);
+      aEntregar.push({id:o.id,data:window.hgInicioOSData(o),falta:Math.round((lim-hoje)/86400000)});
+    });
+    let ex=[]; try{ ex=window.hgComissaoExcluidas(mes).filter(e=>e.owner===uid); }catch(e){}
+    let h='';
+    if(aEntregar.length) h+=`<div style="margin-top:12px;background:#fff7ed;border:1.5px solid #fed7aa;border-radius:12px;padding:12px;font-size:13px;color:#9a3412;">
+      <div style="font-weight:800;margin-bottom:4px;">📝 Relatórios por entregar</div>
+      <div style="font-size:12px;margin-bottom:6px;">Relatório entregue depois de ${dias} dias a contar do início da OS <b>não entra</b> no resultado do mês.</div>
+      ${aEntregar.map(r=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid #fed7aa;"><span>${esc(r.id)} · ${fmtD(r.data)}</span><b style="color:${r.falta<0?'#b91c1c':r.falta<=1?'#c2410c':'#15803d'}">${r.falta<0?'prazo ultrapassado':r.falta===0?'entregar hoje':'faltam '+r.falta+' dia'+(r.falta>1?'s':'')}</b></div>`).join('')}</div>`;
+    if(ex.length) h+=`<div style="margin-top:12px;background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:12px;font-size:12.5px;">
+      <div style="font-weight:800;margin-bottom:4px;">⚠️ ${ex.length} OS que não entraram (ou ainda não entram) no resultado do mês</div>
+      <table style="width:100%;border-collapse:collapse;"><tbody>${ex.map(e=>`<tr><td style="${td}">${esc(e.id)}<br><span style="color:#64748b;">${fmtD(e.data)}</span></td><td style="${td}">${esc(e.cliente)}</td><td style="${td}color:#92400e;">${esc(e.motivo)}</td></tr>`).join('')}</tbody></table></div>`;
+    return h;
+  };
+  window.hgComissaoMotor=motor;
+})();
+
 </script>
 </body>
 </html>

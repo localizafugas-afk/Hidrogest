@@ -616,6 +616,13 @@ window.fsSet    = async (col, id, data) => {
       if(data.pago!==true){ delete data.pago; delete data.pagoEm; delete data.pagoPor; }
       if(data.faturaEmitida!==true){ delete data.faturaEmitida; delete data.faturaEmitidaEm; }
       if(data.pago===true){ data.baixaTravada=true; if(data.pagoEm) data.baixaPagoEm=data.pagoEm; }   // v16.05 — baixa travada
+      // v16.54 — OS com baixa travada: a modalidade/dados de pagamento não são reescritos por edições
+      if(data.pagamento!==undefined && data.baixaTravada!==false){
+        const _st=(window.DB&&window.DB.ordens||[]).find(x=>x.id===id);
+        if(_st && _st.baixaTravada===true && _st.pagamento && _st.pagamento.metodo && (!data.pagamento || data.pagamento.metodo!==_st.pagamento.metodo)){
+          console.warn('[proteção de pagamento] OS',id,'tem baixa travada — pagamento mantido.'); delete data.pagamento;
+        }
+      }
     } else if(col==='recibos' && data && typeof data==='object' && data.status==='paid'){
       data = Object.assign({}, data, { baixaTravada:true, baixaPagoEm: data.pagoEm||null });           // v16.05 — baixa travada
     } else if(col==='recibos' && data && typeof data==='object' && data.status!=='paid'){
@@ -658,6 +665,13 @@ window.fsSetMerge = async (col, id, data) => {
       }
       if(!_estorno && _generica && data.faturaEmitida!==true){ delete data.faturaEmitida; delete data.faturaEmitidaEm; }
       if(data.pago===true){ data.baixaTravada=true; if(data.pagoEm) data.baixaPagoEm=data.pagoEm; }
+      // v16.54 — OS com baixa travada: a modalidade/dados de pagamento não são reescritos por edições
+      if(!_estorno && data.pagamento!==undefined){
+        const _st=(window.DB&&window.DB.ordens||[]).find(x=>x.id===id);
+        if(_st && _st.baixaTravada===true && _st.pagamento && _st.pagamento.metodo && (!data.pagamento || data.pagamento.metodo!==_st.pagamento.metodo)){
+          console.warn('[proteção de pagamento] OS',id,'tem baixa travada — pagamento mantido.'); delete data.pagamento;
+        }
+      }
     } else if(col==='recibos'){
       data = Object.assign({}, data);
       if(data.status==='paid'){ data.baixaTravada=true; if(data.pagoEm) data.baixaPagoEm=data.pagoEm; }
@@ -1507,7 +1521,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     </div>
     <div class="sync-badge" style="margin:16px auto 0;width:fit-content;">🟢 Dados sincronizados em tempo real</div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid #eef2f6;font-size:9px;color:#cbd5e1;text-align:center;line-height:1.7;">
-      HidroGest v16.51<br>
+      HidroGest v16.54<br>
       © 2025 Valentim Fialho Unip. Lda<br>
       NIF 517 551 543
     </div>
@@ -1532,7 +1546,7 @@ tr:hover td{background:rgba(37,99,235,.03);}
     <div class="user-pill" id="user-pill"></div>
     <button class="logout-btn" onclick="logout()">🚪 Terminar Sessão</button>
     <div style="padding:6px 0 0;font-size:9px;color:#94a3b8;line-height:1.6;text-align:center;">
-      HidroGest v16.51<br>
+      HidroGest v16.54<br>
       © 2025 Valentim Fialho Unip. Lda · NIF 517 551 543
     </div>
   </div>
@@ -13003,6 +13017,8 @@ function adminAbrirPainelMensagens(filtro){
         }
         btns += '<button onclick="adminEditarAviso(\''+msgId+'\')" style="background:transparent;border:1px solid var(--accent);border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;color:var(--accent);font-weight:600;">✏️ Editar</button>';
         btns += '<button onclick="adminAbrirDetalheOS(\''+m.osId+'\')" style="background:transparent;border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;color:var(--text2);">Ver OS</button>';
+        // v16.52 — o relatório continua editável depois da baixa (e em qualquer estado do aviso)
+        btns += '<button onclick="adminEditarRelatorioAviso(\''+m.osId+'\')" style="background:transparent;border:1px solid #1e3a5f;border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;color:#1e3a5f;font-weight:600;" title="Abrir o relatório desta OS para edição — a baixa não o bloqueia">📝 Editar relatório</button>';
         btns += '<button onclick="adminArquivarAviso(\''+msgId+'\')" style="background:transparent;border:1px solid #d97706;border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;color:#d97706;font-weight:600;" title="Mover para arquivo — não interfere no sistema">📦 Arquivar</button>';
         btns += '<button onclick="adminExcluirAviso(\''+msgId+'\')" style="background:transparent;border:1px solid var(--red);border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;color:var(--red);">🗑 Excluir</button>';
       }
@@ -13222,6 +13238,21 @@ async function adminImprimirAvisos(filtro){
 
 }
 
+// v16.52 — Aviso de faturação: abre o relatório da OS para edição, mesmo depois de dada a baixa.
+// A baixa só marca a OS como faturada; não tranca o relatório. Se o relatório já estiver validado/enviado,
+// o módulo de correção (v16.40) pede o motivo e regista na Auditoria, sem alterar o estado.
+function adminEditarRelatorioAviso(osId){
+  const os=(window.DB.ordens||[]).find(function(o){return o.id===osId;});
+  if(!os){ toast('OS não encontrada.','❌'); return; }
+  const rel=(window.DB.relatorios_pesquisa||[]).find(function(r){return r.id===osId;});
+  if(rel && rel.bloqueadoEdicao){
+    if(!confirm('Este relatório está trancado ("🔒 Trancar relatório").\n\nDestrancar para o poder editar?')) return;
+    window.fsSetMerge('relatorios_pesquisa',osId,{bloqueadoEdicao:false,bloqueadoEdicaoPor:null,bloqueadoEdicaoEm:null});
+    rel.bloqueadoEdicao=false;
+  }
+  var painel=document.getElementById('painel-mensagens-admin'); if(painel) painel.remove();
+  window.rpAbrirFormulario(osId);
+}
 function adminAbrirDetalheOS(osId){
   document.getElementById('painel-mensagens-admin')&&document.getElementById('painel-mensagens-admin').remove();
   navigate('agenda-os', document.querySelector('[data-page="agenda-os"]'));
@@ -13732,10 +13763,10 @@ function osRenderLista(){
     } else if(o.estado==='concluida'||o.estado==='os_fechada'){
       if(relEst==='enviado'){
         relBadge=`<span style="background:#d1fae5;color:#065f46;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;display:inline-block;">✅ Enviado</span>`;
-        relBtn=`<button class="btn btn-sm" onclick="rpVerRelatorio('${o.id}')">👁 Ver</button>`;
+        relBtn=`<button class="btn btn-sm" onclick="rpVerRelatorio('${o.id}')">👁 Ver</button>`+`${(['admin','gerente','supervisor'].includes(window.currentUser?.role))?` <button class="btn btn-sm btn-primary" style="background:#1e3a5f;" onclick="rpAbrirFormulario('${o.id}')">✏️ Editar</button>`:''}`;
       } else if(relEst==='pronto'){
         relBadge=`<span style="background:#d1fae5;color:#065f46;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;display:inline-block;">✅ Pronto</span>`+(rel?.pendenteFoto?`<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;display:inline-block;margin-left:4px;">⏳ Falta foto</span>`:'');
-        relBtn=`<button class="btn btn-sm btn-primary" style="background:#15803d;" onclick="rpEnviarEmailDireto('${o.id}')">📧 Enviar</button>`+(rel?.pendenteFoto?` <button class="btn btn-sm" style="background:#fffbeb;color:#92400e;border:1px solid #fde68a;" onclick="rpAbrirFormulario('${o.id}')">📷 Add foto</button>`:'');
+        relBtn=`<button class="btn btn-sm btn-primary" style="background:#15803d;" onclick="rpEnviarEmailDireto('${o.id}')">📧 Enviar</button>`+`${(['admin','gerente','supervisor'].includes(window.currentUser?.role))?` <button class="btn btn-sm btn-primary" style="background:#1e3a5f;" onclick="rpAbrirFormulario('${o.id}')">✏️ Editar</button>`:''}`+(rel?.pendenteFoto?` <button class="btn btn-sm" style="background:#fffbeb;color:#92400e;border:1px solid #fde68a;" onclick="rpAbrirFormulario('${o.id}')">📷 Add foto</button>`:'');
       } else if(relCampos){
         relBadge=`<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;display:inline-block;">📝 Rascunho</span>`;
         relBtn=`<button class="btn btn-sm" style="background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;" onclick="rpVerRelatorio('${o.id}')">👁 Ver</button> <button class="btn btn-sm btn-primary" style="background:#1e3a5f;" onclick="rpAbrirFormulario('${o.id}')">✏️ Editar</button>${rpTemRastreadorQuimico(o.id)?` <button class="btn btn-sm" style="background:#7c3aed;color:#fff;font-size:11px;" onclick="tecAbrirRetorno('${o.id}')">🔬 Retorno UV</button>`:''}`;;
@@ -14094,7 +14125,7 @@ function osAbrirDetalhe(id){
             const cls2=pronto?'rp-pulse-green':emElab?'rp-pulse-yellow':'';
             const txt2=pronto?'Relatório enviado ao cliente':emElab?'Relatório em elaboração':'Criar relatório';
             return `<div class="${cls2}" style="width:28px;height:28px;border-radius:50%;background:${cor2};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex-shrink:0;">${pronto?'✓':emElab?'📝':'2'}</div>
-            <div style="font-weight:700;font-size:14px;color:${cor2};">${txt2}</div>${emElab?`<button class="btn btn-primary btn-sm" style="background:#d97706;color:#fff;margin-left:auto;white-space:nowrap;flex-shrink:0;" onclick="closeMo('mo-os-tec');rpAbrirFormulario('${o.id}')">✏️ Editar relatório</button>`:''}`;
+            <div style="font-weight:700;font-size:14px;color:${cor2};">${txt2}</div>${(emElab||(pronto&&['admin','gerente','supervisor'].includes(window.currentUser?.role)))?`<button class="btn btn-primary btn-sm" style="background:#d97706;color:#fff;margin-left:auto;white-space:nowrap;flex-shrink:0;" onclick="closeMo('mo-os-tec');rpAbrirFormulario('${o.id}')">✏️ Editar relatório</button>`:''}`;
           })()}
         </div>
         ${(()=>{
@@ -25491,7 +25522,7 @@ window._osAtualizarBotaoEditar=function(id){
     const podeGestao=['admin','gerente','supervisor'].includes(role);
     const atribuido=(role==='tecnico')&&(os.tecnicos||[]).includes(window.currentUser?.id);
     const emElab=rel&&rel.campos&&Object.keys(rel.campos).length>0&&rel.estado!=='enviado'&&!rel.bloqueadoEdicao;
-    b.style.display=((podeGestao||atribuido)&&emElab)?'':'none';
+    b.style.display=(podeGestao&&rel&&rel.campos&&Object.keys(rel.campos).length>0)||(atribuido&&emElab)?'':'none';   // v16.52 — gestão edita em qualquer estado
   }catch(e){}
 };
 
@@ -28104,7 +28135,8 @@ async function osCriarAvisoFatura(os, metLabel){
     };
     if(existente){
       const idExist = existente._firebaseId || existente.id || msgId;
-      await window.fsSetMerge('mensagens_internas', idExist, dadosBase);
+      // v16.54 — aviso com baixa dada (ou recebimento registado) NÃO é reescrito por edições posteriores da OS
+      if(!existente.documentoEmitido && !existente.pagamentoRecebido) await window.fsSetMerge('mensagens_internas', idExist, dadosBase);
     } else {
       await window.fsSet('mensagens_internas', msgId, {
         id: msgId, tipo:'pedido_fatura', ...dadosBase,
@@ -40227,6 +40259,7 @@ window.abrirApresentacaoGrupo = function(){
       }
       if(S.sigMudou){ patch.plantaFornecida=S.planta==='sim'; patch.plantaObs=S.planta==='sim'?PLANTA_OBS:''; }
       let novoPag=null;
+      if(S.pagMudou && (os.baixaTravada===true || os.pago===true)){ S.pagMudou=false; T('ℹ️ O pagamento desta OS já tem baixa dada — não pode ser alterado aqui.','🔒'); }   // v16.54
       if(S.pagMudou && (S.pag||'')!==((os.pagamento&&os.pagamento.metodo)||'') || (S.pagMudou && S.pagRef!==((os.pagamento&&os.pagamento.ref)||''))){
         novoPag=pagamentoObj(os); patch.pagamento=novoPag;
       }

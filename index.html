@@ -10590,6 +10590,7 @@ function osOpenModal(preData={}){
   }
 
   editingOsId = preData.id||null;
+  window._osRetornoDe = (!preData.id && preData._retornoDe) ? preData._retornoDe : null;   // v16.61 — nova OS aberta a partir de um pedido de retorno
   document.getElementById('mo-os-title').textContent = preData.id?'Editar OS':'Nova Ordem de Serviço';
   // Mostrar info de criação ao editar
   const criacaoInfo=document.getElementById('os-criacao-info');
@@ -11906,6 +11907,7 @@ async function osSalvar(){
     garantiaComCobranca: (document.getElementById('os-garantia')?.checked ? (document.getElementById('os-garantia-cobranca')?.checked||false) : false),
     tipoAnomalia: document.getElementById('os-tipo-anomalia')?.value||'',
     tipologia: document.getElementById('os-tipologia')?.value||'',
+    ...((!isEdit && window._osRetornoDe)?{_retornoDe:window._osRetornoDe}:{}),
     aceitaCondicoes:document.getElementById('os-aceita-condicoes')?.checked||false,
     contactNome:document.getElementById('os-contact-nome')?.value||'',
     contactTel:document.getElementById('os-contact-tel')?.value||'',
@@ -11955,6 +11957,15 @@ async function osSalvar(){
     }
   }
   if(!isEdit){ window.DB.nextOS=_novoNumOS+1; await window.fsMeta('nextOS',_novoNumOS+1); }
+  // v16.61 — OS criada a partir de um pedido de retorno: dá o pedido por tratado (sai do menu, da agenda e do painel)
+  if(!isEdit && os._retornoDe){
+    try{
+      const _po=(window.DB.ordens||[]).find(x=>x.id===os._retornoDe);
+      await window.fsSetMerge('ordens', os._retornoDe, {retornoAMarcar:false, retornoMarcado:true, retornoMarcadoEm:new Date().toISOString()});
+      if(_po){ _po.retornoAMarcar=false; _po.retornoMarcado=true; }
+    }catch(e){ console.warn('[Retorno] não marcou a OS de origem', e); }
+    window._osRetornoDe=null;
+  }
 
   // ── Auditoria: criação ou edição da OS ──
   try{
@@ -41301,7 +41312,7 @@ window.abrirApresentacaoGrupo = function(){
       +l.map(o=>'<div style="padding:8px 0;border-top:1px dashed #fdba74;"><div style="font-size:14px;"><b>'+esc(clienteNome(o))+'</b> · '+esc(o.id)+' · '+esc(dfmt(o.data))+'</div>'
         +'<div style="font-size:12px;color:#64748b;">Pedido por '+esc(o.retornoAMarcarPorNome||tecNome((o.tecnicos||[])[0]))+'</div>'
         +'<div style="font-size:13px;color:#7c2d12;background:#ffedd5;border-radius:8px;padding:6px 8px;margin:4px 0;"><b>Motivo:</b> '+esc(o.retornoMotivo||'Leitura do rastreador químico')+'</div>'
-        +'<button onclick="document.getElementById(\'ret-painel\').classList.remove(\'on\');tecAbrirRetorno(\''+esc(o.id)+'\')" style="background:#f97316;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;">📅 Marcar retorno</button></div>').join('')+'</div>';
+        +'<button onclick="retAbrirNovaOS(\''+esc(o.id)+'\')" style="background:#f97316;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;">📅 Marcar retorno</button></div>').join('')+'</div>';
   }
   function itensHtml(){ const a=itensAgHtml(); return pedidosHtml()+(a||(pedidos().length?'':'<div style="text-align:center;padding:24px;color:#16a34a;font-weight:700;">Sem retornos por realizar ✅</div>')); }
   function itensAgHtml(){
@@ -41335,6 +41346,21 @@ window.abrirApresentacaoGrupo = function(){
   }
   const VER=()=>GEST.includes(role());   // só gestão (admin/gerente/supervisor) — técnicos não veem
   window.retAbrirPainel=function(){ if(!VER()) return; _tec=''; desenhar(); document.getElementById('ret-painel').classList.add('on'); };
+  // v16.61 — "Marcar retorno" abre uma NOVA OS já preenchida com os dados da OS de origem
+  window.retAbrirNovaOS=function(osId){
+    const o=(window.DB.ordens||[]).find(x=>x.id===osId); if(!o){ try{ toast('OS não encontrada','⚠️'); }catch(e){} return; }
+    try{ document.getElementById('ret-painel').classList.remove('on'); }catch(e){}
+    const motivo=o.retornoMotivo||'Leitura do rastreador químico';
+    osOpenModal({
+      clienteId:o.clienteId, servicoId:o.servicoId, tecnicos:o.tecnicos||[], tecnicoPrincipal:o.tecnicoPrincipal||'',
+      data:(typeof osToday==='function'?osToday():''), horaIni:'09:00',
+      h1:o.h1||'', haddN:0, haddV:o.haddV||'', iva:o.iva||23,
+      tipoAnomalia:o.tipoAnomalia||'', tipologia:o.tipologia||'', fracao:o.fracao||'',
+      contactNome:o.contactNome||'', contactTel:o.contactTel||'', contactEmail:o.contactEmail||'',
+      obs:'🔬 Retorno (OS origem: '+o.id+') — Motivo: '+motivo,
+      _retornoDe:o.id
+    });
+  };
   window.retFiltrar=function(id){ _tec=id||''; desenhar(); };
   window.retImprimir=function(){
     const l=filtrados();
@@ -41385,7 +41411,7 @@ window.abrirApresentacaoGrupo = function(){
     if(!el){ el=document.createElement('div'); el.id='ag-retornos-marcar'; grid.parentNode.insertBefore(el,grid); }
     el.style.cssText='background:#faf5ff;border-bottom:2px solid #7c3aed;padding:8px 12px;font-size:13px;';
     el.innerHTML='<div style="font-weight:800;color:#6d28d9;margin-bottom:4px;">🔁 Retornos a marcar ('+l.length+') — pedidos pelo técnico</div>'
-      +l.map(o=>'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0;"><span style="flex:1;min-width:160px;"><b>'+esc(clienteNome(o))+'</b> · '+esc(o.id)+' · '+esc(dfmt(o.data))+' · '+esc(o.retornoAMarcarPorNome||'')+'<br><span style="color:#7c2d12;">Motivo: '+esc(o.retornoMotivo||'Leitura do rastreador químico')+'</span></span><button onclick="tecAbrirRetorno(\''+esc(o.id)+'\')" style="background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;">📅 Marcar retorno</button></div>').join('');
+      +l.map(o=>'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0;"><span style="flex:1;min-width:160px;"><b>'+esc(clienteNome(o))+'</b> · '+esc(o.id)+' · '+esc(dfmt(o.data))+' · '+esc(o.retornoAMarcarPorNome||'')+'<br><span style="color:#7c2d12;">Motivo: '+esc(o.retornoMotivo||'Leitura do rastreador químico')+'</span></span><button onclick="retAbrirNovaOS(\''+esc(o.id)+'\')" style="background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;">📅 Marcar retorno</button></div>').join('');
   }
   const _ra=window.osRenderAgenda;
   if(typeof _ra==='function'){ window.osRenderAgenda=function(){ const r=_ra.apply(this,arguments); try{ hgRetMarcarBanner(); }catch(e){} return r; }; }

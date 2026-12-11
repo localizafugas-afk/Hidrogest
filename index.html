@@ -16612,6 +16612,7 @@ async function tecConfirmarRetorno(){
 
     // ── Gravar OS ─────────────────────────────────────────────
     await window.fsSet('ordens', novoId, novaOS);
+    try{ await window.fsSetMerge('ordens', osOrigem, {retornoAMarcar:false, retornoMarcado:true, retornoMarcadoEm:new Date().toISOString()}); os.retornoAMarcar=false; os.retornoMarcado=true; }catch(e){}
     window.DB.nextOS = _pRet.num + 1;
     await window.fsMeta('nextOS', _pRet.num + 1);
 
@@ -39358,7 +39359,7 @@ window.abrirApresentacaoGrupo = function(){
     const srv=(window.DB.servicos||[]).find(x=>x.id===os.servicoId)||{};
     const iniciado=!!os.horaIniReal, fech=fechada(os);
     const sigLock=(fech || !!os.concluidoEm) && !podeAssForcado(os);   // já foi fechada uma vez → assinaturas nunca mais se alteram (exceto OS encerrada à força sem assinaturas)
-    $('ofc-id').textContent=os.id+' · '+(fech?'Fechada':iniciado?'Em curso':'Agendada')+' · '+fmtDate(os.data)+' '+(os.horaIni||'')+' · v23';
+    $('ofc-id').textContent=os.id+' · '+(fech?'Fechada':iniciado?'Em curso':'Agendada')+' · '+fmtDate(os.data)+' '+(os.horaIni||'')+' · v24';
     $('ofc-cli').textContent=cli.nome||os.clienteNomeSnapshot||'Cliente';
     const mp=(typeof _tecBuildMaps==='function')?_tecBuildMaps(cli):{morada:'',cpOk:false};
     const tecs=(os.tecnicos||[]).map(t=>(window.DB.users||[]).find(u=>u.id===t)?.name).filter(Boolean);
@@ -39371,7 +39372,7 @@ window.abrirApresentacaoGrupo = function(){
       +'<b>Serviço</b><span>'+esc(srv.nome||'—')+'</span>'
       +(os.tipoAnomalia?'<b>Problema</b><span><strong>'+esc(os.tipoAnomalia)+'</strong></span>':'')
       +'<b>Morada</b><span>'+esc(mp.morada||'—')+'</span>'
-      +(window.hgFracaoOS(os)?'<b>Fração</b><span><strong>'+esc(window.hgFracaoOS(os))+'</strong></span>':'')
+      +'<b>Fração</b><span>'+(window.hgFracaoOS(os)?'<strong>'+esc(window.hgFracaoOS(os))+'</strong>':'<i style="color:#94a3b8;">não indicada</i>')+'</span>'
       +((os.contactNome||os.contactTel)?'<b>Contacto no local</b><span><strong>'+esc([os.contactNome,os.contactTel].filter(Boolean).join(' · '))+'</strong></span>':'')
       +(!ehTec()&&tecs.length>1?'<b>Equipa</b><span>'+esc(tecs.join(', '))+'</span>':'')
       +'</div><div class="ofc-acts">'
@@ -39441,7 +39442,7 @@ window.abrirApresentacaoGrupo = function(){
         +'<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:12px;padding:12px;margin-top:18px;">'
         +'<div style="font-weight:800;font-size:15px;color:#92400e;">📌 Observação para a administração</div>'
         +'<div class="ofc-hint" style="margin:4px 0 8px;color:#92400e;">Só a administração vê — <strong>não vai para o cliente</strong>.</div>'
-        +'<div class="ofc-chips" style="margin-bottom:8px;"><button type="button" class="ofc-chip" onclick="ofcObsAdd()">🔬 Marcar retorno p/ leitura do rastreador químico</button></div>'
+        +'<div class="ofc-chips" style="margin-bottom:8px;"><button type="button" class="ofc-chip" onclick="ofcObsAdd(this)">'+((getOS()||{}).retornoAMarcar?'✅ Retorno pedido à administração':'🔬 Marcar retorno p/ leitura do rastreador químico')+'</button></div>'
         +'<textarea class="ofc-ta" id="ofc-obsadmin" style="min-height:80px;background:#fff;" oninput="ofcObsAdm(this.value)" placeholder="Escreve aqui o que a administração deve saber…">'+esc(S.c.obsAdmin||'')+'</textarea>'
         +'<div class="ofc-tools"><button type="button" onclick="rpDitar(\'ofc-obsadmin\')">🎙️ Ditar</button></div></div>'
         +'</div>';
@@ -39472,7 +39473,7 @@ window.abrirApresentacaoGrupo = function(){
       +'<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:12px;padding:12px;margin-top:18px;">'
       +'<div style="font-weight:800;font-size:15px;color:#92400e;">📌 Observação para a administração</div>'
       +'<div class="ofc-hint" style="margin:4px 0 8px;color:#92400e;">Só a administração vê — <strong>não vai para o cliente</strong>. Escreve o que quiseres (ex.: marcar retorno, material em falta, algo a rever).</div>'
-      +'<div class="ofc-chips" style="margin-bottom:8px;"><button type="button" class="ofc-chip" onclick="ofcObsAdd()">🔬 Marcar retorno p/ leitura do rastreador químico</button></div>'
+      +'<div class="ofc-chips" style="margin-bottom:8px;"><button type="button" class="ofc-chip" onclick="ofcObsAdd(this)">'+((getOS()||{}).retornoAMarcar?'✅ Retorno pedido à administração':'🔬 Marcar retorno p/ leitura do rastreador químico')+'</button></div>'
       +'<textarea class="ofc-ta" id="ofc-obsadmin" style="min-height:80px;background:#fff;" oninput="ofcObsAdm(this.value)" placeholder="Escreve aqui o que a administração deve saber…">'+esc(S.c.obsAdmin||'')+'</textarea>'
       +'<div class="ofc-tools"><button type="button" onclick="rpDitar(\'ofc-obsadmin\')">🎙️ Ditar</button></div></div>'
       +'</div>';
@@ -39963,11 +39964,23 @@ window.abrirApresentacaoGrupo = function(){
   const RETORNO_TXT='Marcar retorno para leitura do rastreador químico.';
   const temRastr=()=>[...(S.c.metodologias||[]),...(S.c.equipamentos||[])].some(m=>/rastreador|tra[cç]ador|corante|\buv\b|alagamento/i.test(m));
   window.ofcObsAdm=function(v){ S.c.obsAdmin=v; S.obsAdmTocado=true; sujo(); };
-  window.ofcObsAdd=function(){
+  window.ofcObsAdd=async function(btn){
+    const os=getOS(); if(!os) return;
+    if(os.retornoAMarcar){ T('Já pediste o retorno à administração.','ℹ️'); return; }
     const cur=(S.c.obsAdmin||'').trim();
-    if(norm(cur).includes('retorno para leitura')){ T('Já está na observação.','ℹ️'); return; }
-    S.c.obsAdmin=(cur?cur+'\n':'')+RETORNO_TXT; S.obsAdmTocado=true;
-    const ta=$('ofc-obsadmin'); if(ta) ta.value=S.c.obsAdmin; sujo();
+    if(!norm(cur).includes('retorno para leitura')){ S.c.obsAdmin=(cur?cur+'\n':'')+RETORNO_TXT; S.obsAdmTocado=true; const ta=$('ofc-obsadmin'); if(ta) ta.value=S.c.obsAdmin; sujo(); }
+    const agora=new Date().toISOString(), u=window.currentUser||{};
+    const cli=(window.DB.clientes||[]).find(x=>x.id===os.clienteId)||{};
+    const patch={retornoAMarcar:true, retornoAMarcarEm:agora, retornoAMarcarPor:u.id||'', retornoAMarcarPorNome:u.name||''};
+    try{
+      await grava('ordens', os.id, patch); Object.assign(os, patch);
+      const msgId='retmarcar_'+os.id;
+      await grava('mensagens_internas', msgId, { id:msgId, osId:os.id, tipo:'retorno_marcar', criadoEm:agora, de:u.name||'', deId:u.id||'',
+        clienteNome:cli.nome||os.clienteNomeSnapshot||'', texto:'Retorno a marcar (leitura do rastreador químico) — '+(cli.nome||os.clienteNomeSnapshot||'')+' — OS '+os.id+' — pedido por '+(u.name||''), arquivado:false, lida:false });
+      try{ auditLog('retorno_pedido_tecnico','OS '+os.id+' — '+(u.name||'')+' pediu retorno para leitura do rastreador'); }catch(e){}
+    }catch(e){ T('❌ Não foi possível enviar: '+(e.message||'sem ligação'),'❌'); return; }
+    if(btn) btn.textContent='✅ Retorno pedido à administração';
+    T('Enviado à agenda da administração.','✅');
   };
   // por defeito: se usou rastreador químico/UV, a observação já vem com "marcar retorno" (o técnico pode apagar ou escrever outra coisa)
   function obsAdmAuto(){
@@ -41228,7 +41241,8 @@ window.abrirApresentacaoGrupo = function(){
   const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   const hoje=()=>new Date().toISOString().slice(0,10);
   const ordens=()=>{ try{ return (typeof getVisibleOrdens==='function'?getVisibleOrdens():(window.DB.ordens||[])); }catch(e){ return window.DB.ordens||[]; } };
-  const ehPend=o=>!!o._retornoDe && (o.estado==='agendada'||o.estado==='em_curso');
+  const ehRet=o=>!!o._retornoDe || (/retorno/i.test(String(o.obs||'')) && /rastread|tra[cç]ador/i.test(String(o.obs||'')));   // também apanha retornos criados por outros caminhos
+  const ehPend=o=>ehRet(o) && !window.hgClienteCancelou(o) && (o.estado==='agendada'||o.estado==='em_curso');
   const pendentes=()=>{
     let l=ordens().filter(ehPend);
     if(ehTec()){ const me=window.currentUser.id; l=l.filter(o=>(o.tecnicos||[]).includes(me)); }
@@ -41310,7 +41324,7 @@ window.abrirApresentacaoGrupo = function(){
       const r=_rs.apply(this, arguments);
       try{
         document.querySelectorAll('.ni[data-ret]').forEach(e=>e.remove());
-        const ref=document.querySelector('.ni[data-page="relat-pesquisa"]');
+        const ref=document.querySelector('.ni[data-page="relat-pesquisa"]')||document.querySelector('.ni[data-page="lista-os"]')||document.querySelector('.ni[data-page="agenda-os"]');
         if(ref && GEST.includes(role())){
           const n=pendentes().length;
           const d=document.createElement('div'); d.className='ni'; d.setAttribute('data-ret','1'); d.onclick=()=>retAbrirPainel();
@@ -41323,13 +41337,28 @@ window.abrirApresentacaoGrupo = function(){
   }
   function pill(){
     const b=document.getElementById('ret-pill'); if(!b) return;
-    b.style.display='none'; return;   // técnicos não veem esta informação
+    if(!GEST.includes(role())){ b.style.display='none'; return; }   // técnicos não veem esta informação
     const n=pendentes().length;
     b.style.display=n?'block':'none';
     b.textContent='🔬 '+n+' retorno'+(n>1?'s':'')+' a realizar';
   }
+  // ── Faixa na agenda: retornos de rastreador químico pedidos pelo técnico e ainda por marcar ──
+  function hgRetMarcarBanner(){
+    const grid=document.getElementById('os-agenda-grid'); if(!grid||!grid.parentNode) return;
+    let el=document.getElementById('ag-retornos-marcar');
+    const pode=GEST.includes(role())||role()==='comercial';
+    const todas=(window.DB.ordens||[]);
+    const l=pode?todas.filter(o=>o.retornoAMarcar && !o.retornoMarcado && o.estado!=='cancelada' && !todas.some(r=>r._retornoDe===o.id && r.estado!=='cancelada')):[];
+    if(!l.length){ if(el) el.remove(); return; }
+    if(!el){ el=document.createElement('div'); el.id='ag-retornos-marcar'; grid.parentNode.insertBefore(el,grid); }
+    el.style.cssText='background:#faf5ff;border-bottom:2px solid #7c3aed;padding:8px 12px;font-size:13px;';
+    el.innerHTML='<div style="font-weight:800;color:#6d28d9;margin-bottom:4px;">🔬 Retornos a marcar ('+l.length+') — o técnico usou rastreador químico</div>'
+      +l.map(o=>'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0;"><span style="flex:1;min-width:160px;"><b>'+esc(clienteNome(o))+'</b> · '+esc(o.id)+' · '+esc(dfmt(o.data))+' · '+esc(o.retornoAMarcarPorNome||'')+'</span><button onclick="tecAbrirRetorno(\''+esc(o.id)+'\')" style="background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;">📅 Marcar retorno</button></div>').join('');
+  }
+  const _ra=window.osRenderAgenda;
+  if(typeof _ra==='function'){ window.osRenderAgenda=function(){ const r=_ra.apply(this,arguments); try{ hgRetMarcarBanner(); }catch(e){} return r; }; }
   let _ultN=-1;
-  setInterval(()=>{ try{ if(!window.currentUser) return; pill(); const n=pendentes().length; if(n!==_ultN){ _ultN=n; renderSidebar(); } if(document.getElementById('ret-painel').classList.contains('on')) desenhar(); }catch(e){} }, 5000);
+  setInterval(()=>{ try{ if(!window.currentUser) return; pill(); hgRetMarcarBanner(); const n=pendentes().length; if(n!==_ultN){ _ultN=n; renderSidebar(); } if(document.getElementById('ret-painel').classList.contains('on')) desenhar(); }catch(e){} }, 5000);
 })();
 </script>
 <script>

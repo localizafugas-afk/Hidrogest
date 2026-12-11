@@ -2,6 +2,7 @@
 <html lang="pt">
 <head>
 <script>
+// v16.61 — Retorno de rastreador químico pedido pelo técnico: o cartão da OS na agenda do admin fica laranja, a piscar e com 'RETORNO SOLICITADO'; técnico recebe aviso bem visível (botão vermelho + janela) quando tem mensagem da administração.
 // v16.50 — Comissões (novo motor): base = Receita por técnico; comissão no mês do pagamento; relatório até 5 dias desde o início da OS; garantia nunca mais entra + abatimento com saldo que transita; relatório transparente (conciliação receita→base, OS excluídas com motivo); tudo imprimível.
 // v16.49 — Relatório entregue depois de 4 dias não entra no cálculo (prazo 2→4 dias), com aviso ao técnico; ecrã do técnico sem a palavra 'comissão' (Meu desempenho).
 // v16.49 — Técnico: resumo diário (1.º acesso) dos seus relatórios em aberto / para validar.
@@ -925,6 +926,8 @@ body.cfg-open .main{overflow:hidden !important;}
 .rp-pulse-red{animation:pulseRed .8s infinite;}
 
 .ag-pulse-blue{animation:agPulseBlue 1.8s ease-in-out infinite;}
+.ag-pulse-retorno{animation:agPulseRet 1.4s ease-in-out infinite;}
+@keyframes agPulseRet{0%,100%{box-shadow:0 1px 3px rgba(0,0,0,.10);}50%{box-shadow:0 0 0 5px rgba(249,115,22,.55),0 1px 3px rgba(0,0,0,.10);}}
 @keyframes agPulseBlue{0%,100%{box-shadow:0 1px 3px rgba(0,0,0,.10);}50%{box-shadow:0 0 0 4px rgba(147,197,253,.7),0 1px 3px rgba(0,0,0,.10);}}
 /* IMPRESSÃO PDF — forçar cores */
 @media print{
@@ -12874,6 +12877,12 @@ function osRenderAgenda(){
             }
           }
 
+          // v16.61 — retorno de rastreador químico pedido pelo técnico e ainda por marcar: o cartão fica LARANJA e diz-o por escrito
+          const _retPend = !!o.retornoAMarcar && !o.retornoMarcado && o.estado!=='cancelada'
+            && !(window.DB.ordens||[]).some(r=>r._retornoDe===o.id && r.estado!=='cancelada');
+          const _retAdm = _retPend && ['admin','gerente','supervisor','comercial'].includes(window.currentUser?.role||'');
+          if(_retAdm){ bg='#f97316'; tx='#fff'; icon='🔁 '; borderLeft='#9a3412'; badge='RETORNO A MARCAR'; }
+
           // OS efetivamente recebida (dinheiro entrou): recibo pago OU OS marcada paga
           const _recebido = (o.pago===true) || (window.DB.recibos||[]).some(r=>r.osId===o.id && r.status==='paid');
 
@@ -12882,7 +12891,7 @@ function osRenderAgenda(){
           if(window.hgClienteCancelou(o)){ _stripeBg='repeating-linear-gradient(0deg,#fecaca 0,#fecaca 5px,#fee2e2 5px,#fee2e2 10px)'; _stripeOut='outline:2px solid #dc2626;outline-offset:-2px;'; }
           else if(o.cancelamentoPedido && o.cancelamentoPedido.foraPrazo){ _stripeBg='repeating-linear-gradient(0deg,#fde68a 0,#fde68a 5px,#fef3c7 5px,#fef3c7 10px)'; _stripeOut='outline:2px solid #d97706;outline-offset:-2px;'; }
 
-          h+=`<div data-ev="1" draggable="true" class="${o.estado==='concluida'&&!_naoFatAg&&!_faturaEmitida?'ag-pulse-blue':''}"
+          h+=`<div data-ev="1" draggable="true" class="${_retAdm?'ag-pulse-retorno':(o.estado==='concluida'&&!_naoFatAg&&!_faturaEmitida?'ag-pulse-blue':'')}"
             style="position:relative;background:${_stripeBg||bg};${_stripeOut}border-radius:4px;padding:6px 8px;cursor:grab;
             border-left:4px solid ${_recebido?'#15803d':borderLeft};box-shadow:${_recebido?'0 0 0 2px #16a34a inset, ':''}0 1px 3px rgba(0,0,0,.10);
             transition:box-shadow .15s,opacity .15s;opacity:${o.estado==='cancelada'?'.55':'1'};"
@@ -12898,6 +12907,7 @@ function osRenderAgenda(){
               <div style="font-size:11px;font-weight:700;color:${tx};">${icon}${horaLabel}</div>
               ${badge?`<span style="font-size:8px;font-weight:800;letter-spacing:.4px;color:${tx};opacity:.75;white-space:nowrap;">${badge}</span>`:''}
             </div>
+            ${_retAdm?`<div style="font-size:10px;font-weight:900;color:#9a3412;background:#fff7ed;border:1.5px solid #fdba74;border-radius:4px;padding:2px 6px;margin-bottom:3px;line-height:1.25;" title="O técnico${o.retornoAMarcarPorNome?' '+o.retornoAMarcarPorNome:''} usou rastreador químico e pediu retorno para leitura (120 € + IVA). Clique no cartão e escolha Agendar Retorno.">🔬 RETORNO SOLICITADO${o.retornoAMarcarPorNome?' por '+String(o.retornoAMarcarPorNome).split(' ')[0]:''} — marcar</div>`:''}
             <div style="font-size:11px;color:${tx};opacity:.9;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${nomeCli}${morada?' · '+morada:''}${window.hgFracaoOS(o)?' · 🚪 '+window.hgFracaoOS(o):''}</div>
             ${(o.contactNome||o.contactTel)?`<div style="font-size:10px;font-weight:700;color:${tx};opacity:.9;">📞 No local: ${[o.contactNome,o.contactTel].filter(Boolean).join(' · ')}</div>`:''}
             ${_cliAvisoTxt?`<div style="font-size:9px;font-weight:800;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:3px;padding:1px 5px;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;" title="${_cliAvisoTxt}">${_cliAvisoTxt}</div>`:''}
@@ -41838,6 +41848,68 @@ window.abrirApresentacaoGrupo = function(){
   window.hgComissaoMotor=motor;
 })();
 
+</script>
+<script>
+// v16.61 — Técnico: aviso bem visível quando recebe uma mensagem da administração
+//  • botão fixo vermelho a piscar ("💬 N mensagem(ns) da administração") enquanto houver mensagens por ler, por cima de qualquer ecrã (incl. OS de campo)
+//  • janela de aviso (fica até o técnico tocar) quando chega uma mensagem nova — e também no 1.º acesso se já houver mensagens por ler
+//  • ao abrir a mensagem fica marcada como lida e a administração vê "✓✓ lida"
+(function(){
+  const ADM=['admin','gerente','supervisor'];
+  const me=()=>window.currentUser;
+  const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function porLer(){
+    const u=me(); if(!u||ADM.includes(u.role)) return [];
+    return ((window.DB&&window.DB.mensagens_internas)||[])
+      .filter(m=>m.tipo==='chat'&&m.threadId===u.id&&m.deRole==='adm'&&!m.lidoEm)
+      .sort((a,b)=>String(a.criadoEm).localeCompare(String(b.criadoEm)));
+  }
+  if(!document.getElementById('hg-msg-css')){
+    const st=document.createElement('style'); st.id='hg-msg-css';
+    st.textContent='@keyframes hgMsgPulse{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 0 rgba(220,38,38,.7);}50%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 9px rgba(220,38,38,0);}}';
+    document.head.appendChild(st);
+  }
+  function fab(n){
+    let b=document.getElementById('hg-msg-fab');
+    if(!n||document.getElementById('hg-chat')){ if(b) b.remove(); return; }
+    if(!b){
+      b=document.createElement('button'); b.id='hg-msg-fab';
+      b.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:100000;background:#dc2626;color:#fff;border:2px solid #fff;border-radius:999px;padding:10px 18px;font:800 14px Arial,sans-serif;cursor:pointer;animation:hgMsgPulse 1.3s infinite;white-space:nowrap;';
+      b.onclick=()=>{ const p=document.getElementById('hg-msg-pop'); if(p) p.remove(); if(typeof window.hgChatAbrir==='function') window.hgChatAbrir(); };
+      document.body.appendChild(b);
+    }
+    b.textContent='💬 '+n+(n>1?' mensagens':' mensagem')+' da administração';
+  }
+  function popup(ms){
+    if(document.getElementById('hg-msg-pop')||document.getElementById('hg-chat')) return;
+    const u=ms[ms.length-1];
+    const ov=document.createElement('div'); ov.id='hg-msg-pop';
+    ov.style.cssText='position:fixed;inset:0;z-index:100004;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
+    ov.innerHTML='<div style="background:#fff;border-radius:16px;padding:20px;width:min(400px,100%);box-shadow:0 10px 40px rgba(0,0,0,.4);">'
+      +'<div style="font-size:18px;font-weight:800;color:#b91c1c;margin-bottom:6px;">💬 Recebeu '+(ms.length>1?ms.length+' mensagens':'uma mensagem')+'</div>'
+      +'<div style="font-size:12px;color:#64748b;margin-bottom:10px;">'+esc(u.deNome||'Administração')+'</div>'
+      +'<div style="background:#f1f5f9;border-radius:10px;padding:12px;font-size:15px;white-space:pre-wrap;word-break:break-word;max-height:35vh;overflow:auto;">'+esc(String(u.texto||'').slice(0,300))+'</div>'
+      +'<div style="display:flex;gap:10px;margin-top:16px;"><button id="hg-mp-d" style="flex:1;padding:13px;border:1px solid #cbd5e1;background:#fff;border-radius:10px;font-size:14px;">Depois</button>'
+      +'<button id="hg-mp-l" style="flex:1;padding:13px;border:0;background:#0f2447;color:#fff;border-radius:10px;font-size:14px;font-weight:700;">Ler agora</button></div></div>';
+    document.body.appendChild(ov);
+    document.getElementById('hg-mp-d').onclick=()=>ov.remove();
+    document.getElementById('hg-mp-l').onclick=()=>{ ov.remove(); if(typeof window.hgChatAbrir==='function') window.hgChatAbrir(); };
+    try{ if(navigator.vibrate) navigator.vibrate([200,100,200]); }catch(e){}
+    try{ if(typeof window.hgNotificar==='function') window.hgNotificar('💬 Mensagem da administração',{body:String(u.texto||'').slice(0,100)}); }catch(e){}
+  }
+  function vigia(){
+    const u=me(); if(!u||ADM.includes(u.role)||!window.DB||!window.DB.mensagens_internas) return;
+    const ms=porLer();
+    fab(ms.length);
+    const k='hg_msg_pop_'+u.id; let vistas=[]; try{ vistas=JSON.parse(localStorage.getItem(k)||'[]'); }catch(e){}
+    const novas=ms.filter(m=>!vistas.includes(m.id||m._firebaseId));
+    if(novas.length){
+      try{ localStorage.setItem(k,JSON.stringify([...vistas,...novas.map(m=>m.id||m._firebaseId)].slice(-400))); }catch(e){}
+      popup(ms);
+    }
+  }
+  setInterval(()=>{ try{ vigia(); }catch(e){} },2000);
+})();
 </script>
 </body>
 </html>

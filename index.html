@@ -362,6 +362,73 @@ window.hgFracaoOS=function(o){
     return String((c&&(c.fracao||c.condFracao))||'').trim();
   }catch(e){return '';}
 };
+
+// ══ v16.60 — helpers de agenda ═══════════════════════════════
+window.HG_INTERVALO_AGEND_MIN = 75;   // intervalo mínimo (min) entre quaisquer dois agendamentos do mesmo técnico
+window.HG_EMAIL_VALOR_AGEND = 'ronaldofialho63.pt@gmail.com';
+window.hgClienteCancelou=function(o){
+  return !!(o && o.canceladoPeloCliente!==false && (o.canceladoPeloCliente || (o.cancelamentoCliente && o.cancelamentoCliente.quando)));
+};
+window.hgOcultaTec=function(o){ return window.hgClienteCancelou(o) && (window.currentUser&&window.currentUser.role)==='tecnico'; };
+window.hgEditorSemEmail=function(){
+  const u=window.currentUser||{};
+  const t=[u.email,u.name,u.nome,u.login,u.id].join(' ').toLowerCase();
+  return /aldolevi|aldo levi|ronaldo|rvfialho|localizafugas@gmail\.com/.test(t);
+};
+window.hgVoltarInicio=function(){
+  try{ if(typeof window.ofcSair==='function') window.ofcSair(); }catch(e){}
+  try{ document.querySelectorAll('.os-popover').forEach(p=>p.remove()); }catch(e){}
+  try{ ['mo-os-tec','mo-os-concluir','mo-relat-pesquisa','mo-retorno-tec','mo-os'].forEach(id=>{ const m=document.getElementById(id); if(m) m.classList.remove('open'); }); }catch(e){}
+  try{ const o=document.getElementById('ofc'); if(o) o.classList.remove('on'); document.body.style.overflow=''; }catch(e){}
+  try{
+    const r=window.currentUser&&window.currentUser.role;
+    if(r==='tecnico' && typeof navigate==='function') navigate('minhas-os');
+    else if(typeof osRenderAgenda==='function') osRenderAgenda();
+  }catch(e){}
+  try{ if(typeof osRenderMinhas==='function') osRenderMinhas(); }catch(e){}
+  try{ window.scrollTo(0,0); }catch(e){}
+};
+window.hgHistAgendPush=function(antes, depois, tipo, motivo){
+  const h=Array.isArray(antes&&antes.histAgend)?antes.histAgend.slice():[];
+  const snap=o=>({data:o.data||'',horaIni:o.horaIni||'',horaFim:o.horaFim||'',tecnicos:(o.tecnicos||[]).slice(),estado:o.estado||''});
+  const u=window.currentUser||{};
+  h.push({quando:new Date().toISOString(), por:u.id||'', porNome:u.name||'', tipo:tipo, motivo:motivo||'', de:antes?snap(antes):null, para:snap(depois)});
+  return h.slice(-60);
+};
+window.hgHistMudou=function(a,b){
+  if(!a||!b) return true;
+  return (a.data||'')!==(b.data||'') || (a.horaIni||'')!==(b.horaIni||'') || (a.horaFim||'')!==(b.horaFim||'')
+    || (a.tecnicos||[]).slice().sort().join()!==(b.tecnicos||[]).slice().sort().join()
+    || ((a.estado==='cancelada')!==(b.estado==='cancelada'));
+};
+window.hgAbrirHistAgend=function(osId){
+  const os=(window.DB.ordens||[]).find(x=>x.id===osId); if(!os) return;
+  const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const nomeU=id=>((window.DB.users||[]).find(u=>u.id===id)||{}).name||id;
+  const fd=d=>{ try{ return d?(typeof fmtDate==='function'?fmtDate(d):d):'—'; }catch(e){ return d||'—'; } };
+  const dt=iso=>{ try{ return new Date(iso).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return iso||''; } };
+  const desc=sn=>sn?(fd(sn.data)+' · '+(sn.horaIni||'—')+(sn.horaFim?'–'+sn.horaFim:'')+' · '+((sn.tecnicos||[]).map(nomeU).join(', ')||'sem técnico')):'—';
+  const rot={agendada:'📅 Agendada',alterada:'✏️ Alterada',movida:'↔️ Movida',cancelada:'❌ Cancelada',retorno:'🔬 Retorno agendado',cliente_cancelou:'🚫 Cliente cancelou'};
+  let ev=(Array.isArray(os.histAgend)?os.histAgend:[]).map(e=>({q:e.quando,t:e.tipo,por:e.porNome||nomeU(e.por),de:e.de,para:e.para,m:e.motivo}));
+  if(!ev.length && os.criadoEm) ev.push({q:os.criadoEm,t:'agendada',por:os.criadoPorNome||nomeU(os.criadoPor),de:null,para:{data:os.data,horaIni:os.horaIni,horaFim:os.horaFim,tecnicos:os.tecnicos,estado:os.estado},m:'(registo anterior ao histórico — mostra o estado atual)'});
+  const cc=os.cancelamentoCliente;
+  if(cc&&cc.quando && !ev.some(e=>e.t==='cliente_cancelou')) ev.push({q:cc.quando,t:'cliente_cancelou',por:'Cliente',de:null,para:null,m:cc.motivo||''});
+  ev.sort((a,b)=>String(b.q).localeCompare(String(a.q)));
+  const old=document.getElementById('hg-hist-ov'); if(old) old.remove();
+  const ov=document.createElement('div'); ov.id='hg-hist-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;z-index:2147483000;padding:14px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px;width:min(520px,100%);max-height:88vh;overflow:auto;font-family:Arial,sans-serif;">'
+    +'<div style="display:flex;align-items:center;margin-bottom:10px;"><strong style="font-size:16px;color:#0f2447;">🕘 Histórico de agendamento — '+esc(os.id)+'</strong><button onclick="document.getElementById(\'hg-hist-ov\').remove()" style="margin-left:auto;border:0;background:#f1f5f9;border-radius:8px;width:36px;height:36px;font-size:16px;cursor:pointer;">✕</button></div>'
+    +(ev.length?ev.map(e=>'<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px;line-height:1.5;">'
+      +'<div style="font-weight:800;color:#0f2447;">'+(rot[e.t]||esc(e.t))+' <span style="font-weight:600;color:#64748b;font-size:12px;">· '+esc(dt(e.q))+' · '+esc(e.por||'')+'</span></div>'
+      +(e.de?'<div style="color:#64748b;">De: '+esc(desc(e.de))+'</div>':'')
+      +(e.para?'<div>'+(e.de?'Para: ':'')+esc(desc(e.para))+'</div>':'')
+      +(e.m?'<div style="color:#92400e;font-size:12px;">'+esc(e.m)+'</div>':'')
+      +'</div>').join(''):'<div style="color:#64748b;padding:14px;text-align:center;">Sem histórico registado.</div>')
+    +'<div style="font-size:11px;color:#94a3b8;margin-top:6px;">Estado atual: '+esc(desc({data:os.data,horaIni:os.horaIni,horaFim:os.horaFim,tecnicos:os.tecnicos}))+'</div></div>';
+  document.body.appendChild(ov);
+};
 window.hgOSHistLocal=function(o,max){
   const nz=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const cls=window.DB.clientes||[];
@@ -5331,7 +5398,7 @@ function renderDashboard(){
   const _hojeTH = new Date().toISOString().slice(0,10);
   const _concHojeTH = getVisibleOrdens().filter(o=> _trabFeitoHoje(o, _hojeTH));
   const _idsConcTH  = new Set(_concHojeTH.map(o=>o.id));
-  const _agendHojeTH = getVisibleOrdens().filter(o=> o.data===_hojeTH && o.estado!=='cancelada' && !_idsConcTH.has(o.id));
+  const _agendHojeTH = getVisibleOrdens().filter(o=> o.data===_hojeTH && o.estado!=='cancelada' && !window.hgOcultaTec(o) && !_idsConcTH.has(o.id));
   const _totConcTH = _concHojeTH.reduce((s,o)=>s+(_fN(o.total)||_fN((window.DB.recibos||[]).find(r=>r.osId===o.id)?.total)),0);
   _thBtn.innerHTML = `<button onclick="dashAbrirTrabalhosHoje()" style="width:100%;padding:12px 16px;background:linear-gradient(135deg,#1e3a5f,#2c5282);color:#fff;border:none;border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-size:13px;flex-wrap:wrap;gap:8px;">
       <span style="display:flex;align-items:center;gap:10px;"><span style="font-size:18px;">🛠️</span><span style="font-weight:800;">Trabalhos de hoje</span></span>
@@ -5477,7 +5544,7 @@ function dashAbrirTrabalhosHoje(){
   const concHoje = getVisibleOrdens().filter(o=> _trabFeitoHoje(o, hoje))
     .sort((a,b)=>String(a.horaIni||'').localeCompare(String(b.horaIni||'')));
   const idsConc = new Set(concHoje.map(o=>o.id));
-  const agendHoje = getVisibleOrdens().filter(o=> o.data===hoje && o.estado!=='cancelada' && !idsConc.has(o.id))
+  const agendHoje = getVisibleOrdens().filter(o=> o.data===hoje && o.estado!=='cancelada' && !window.hgOcultaTec(o) && !idsConc.has(o.id))
     .sort((a,b)=>String(a.horaIni||'').localeCompare(String(b.horaIni||'')));
 
   const linha = (o)=>{
@@ -10714,7 +10781,9 @@ function osVerificarSobreposicao(data, horaIni, horaFim, tecnicos, excluirOsId=n
     const fimB = o.horaFim ? toMin(o.horaFim) : iniB + 60;
 
     // Sobreposição: A começa antes de B acabar E A acaba depois de B começar
-    const overlap = iniA < fimB && fimA > iniB;
+    const _B = window.HG_INTERVALO_AGEND_MIN||75;   // intervalo mínimo entre agendamentos
+    if(window.hgClienteCancelou(o)) return;
+    const overlap = iniA < fimB+_B && fimA+_B > iniB;
     if(!overlap) return;
 
     // Verificar se partilham algum técnico
@@ -11298,7 +11367,7 @@ async function osSugerirTecnico(data, horaIni, horaFim, cliId){
 
     // ── 2. Carga do dia ─────────────────────────────────────────
     const osNoDia = (window.DB.ordens||[]).filter(o=>
-      o.data===data && o.estado!=='cancelada' && (o.tecnicos||[]).includes(tec.id)
+      o.data===data && o.estado!=='cancelada' && !window.hgClienteCancelou(o) && (o.tecnicos||[]).includes(tec.id)
     );
     const nOS = osNoDia.length;
     // Penalizar progressivamente: cada OS extra pesa mais
@@ -11689,10 +11758,10 @@ async function osSalvar(){
     const _toMin = h => { const [hh,mm]=(h||'00:00').split(':').map(Number); return hh*60+mm; };
     const _dataOS = document.getElementById('os-data').value;
     const novoIni = _toMin(_hIni), novoFim = _toMin(_hFim);
-    const BUFFER = 40;
+    const BUFFER = window.HG_INTERVALO_AGEND_MIN||75;
     const _conf = (window.DB.ordens||[]).filter(o=>
       o.id!==editingOsId && o.data===_dataOS &&
-      !['cancelada','os_fechada','concluida'].includes(o.estado) &&
+      !['cancelada','os_fechada','concluida'].includes(o.estado) && !window.hgClienteCancelou(o) &&
       (o.tecnicos||[]).some(t=>tecs.includes(t)) && o.horaIni && o.horaFim
     );
     for(const o of _conf){
@@ -11703,7 +11772,7 @@ async function osSalvar(){
         const _msg = gap<0
           ? `⚠️ Este horário SOBREPÕE-SE à OS ${o.id} (${o.horaIni}–${o.horaFim}${_cc?` · ${_cc.nome}`:''}).`
           : `⚠️ Só ${gap} min de intervalo em relação à OS ${o.id} (${o.horaIni}–${o.horaFim}${_cc?` · ${_cc.nome}`:''}).`;
-        if(!confirm(`${_msg}\n\nA regra é deixar pelo menos 40 min entre trabalhos (deslocação). Marcar mesmo assim?`)) return;
+        if(!confirm(`${_msg}\n\nA regra é deixar pelo menos ${BUFFER} min entre trabalhos (deslocação). Marcar mesmo assim?`)) return;
         break;
       }
     }
@@ -11863,8 +11932,10 @@ async function osSalvar(){
 
   try{
   if(isEdit){
+    try{ if(window.hgHistMudou(existing, os)) os.histAgend = window.hgHistAgendPush(existing, os, (os.estado==='cancelada'&&existing.estado!=='cancelada')?'cancelada':'alterada'); }catch(e){}
     await window.fsSet('ordens', id, os);
   } else {
+    try{ os.histAgend = window.hgHistAgendPush(null, os, 'agendada'); }catch(e){}
     let _tentativas = 0;
     while(true){
       try {
@@ -12012,7 +12083,7 @@ async function osSalvar(){
       toast('❌ OS cancelada — técnicos notificados por email','📣');
     }
   }
-  toast(isEdit?'OS actualizada e cliente notificado!':'OS criada! Cliente e técnicos notificados!','✅');
+  toast(isEdit?(window.hgEditorSemEmail()?'OS actualizada (sem email ao cliente).':'OS actualizada e cliente notificado!'):'OS criada! Cliente e técnicos notificados!','✅');
   auditLog(isEdit?'os_editada':'os_criada',`OS ${id} — Cliente: ${cli?.nome||''} — Serviço: ${srv?.nome||''} — Total: €${os.total||0}`);
   }catch(e){
     console.error('osSalvar falhou:', e);
@@ -12257,7 +12328,7 @@ function osContarNaoVistas(uid){
   uid = uid || window.currentUser?.id;
   if(!uid) return 0;
   const minhas=(window.DB.ordens||[]).filter(o=>
-    (o.tecnicos||[]).includes(uid) && o.estado!=='os_fechada'
+    (o.tecnicos||[]).includes(uid) && o.estado!=='os_fechada' && !window.hgClienteCancelou(o)
   );
   return minhas.filter(o=>{
     const chave = `os_seen_${uid}_${o.id}`;
@@ -12410,7 +12481,7 @@ function osAgendaChangeWeek(dir){ window.osAgendaWeekOffset+=dir; osRenderAgenda
 // (assinatura de um agendamento real único). Mantém o ORIGINAL (número mais baixo)
 // e marca as cópias como CANCELADAS — não apaga nada, é reversível, e saem da agenda.
 function _osDuplicadosGrupos(){
-  const ordens=(window.DB.ordens||[]).filter(o=>o && o.id && o.estado!=='cancelada' && o.estado!=='os_fechada' && !o.canceladoPeloCliente);
+  const ordens=(window.DB.ordens||[]).filter(o=>o && o.id && o.estado!=='cancelada' && o.estado!=='os_fechada' && !window.hgClienteCancelou(o));
   const grupos=new Map();
   ordens.forEach(o=>{
     // Assinatura do agendamento: cliente + data + hora início + serviço
@@ -12607,7 +12678,7 @@ function osRenderAgenda(){
 
   tecs.forEach((t,ti)=>{
     const col = CM[t.id];
-    const nOS = (window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(t.id)&&o.estado!=='cancelada'&&!o.canceladoPeloCliente).length;
+    const nOS = (window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(t.id)&&o.estado!=='cancelada'&&!window.hgClienteCancelou(o)).length;
 
     // Calcular altura da linha: suficiente para todos os eventos do dia com mais eventos
     // Cada dia pode ter múltiplos eventos sobrepostos — usamos blocos empilhados
@@ -12616,7 +12687,7 @@ function osRenderAgenda(){
     // Calcular o número máximo de eventos simultâneos em qualquer dia desta semana
     let maxBlocks = 1;
     days.forEach(d=>{
-      const n=(window.DB.ordens||[]).filter(o=>o.data===d.s&&o.estado!=='cancelada'&&!o.canceladoPeloCliente&&(o.tecnicos||[]).includes(t.id)).length;
+      const n=(window.DB.ordens||[]).filter(o=>o.data===d.s&&o.estado!=='cancelada'&&!window.hgClienteCancelou(o)&&(o.tecnicos||[]).includes(t.id)).length;
       if(n>maxBlocks) maxBlocks=n;
     });
     // Altura adaptativa: em ecrãs pequenos usar menos altura por OS
@@ -12658,7 +12729,7 @@ function osRenderAgenda(){
         .filter(o=>{
           if(o.data!==d.s || o.estado==='cancelada' || !(o.tecnicos||[]).includes(t.id)) return false;
           // v15.74 — cancelada pelo cliente: aparece ao admin (com riscas), sai para o técnico
-          if(o.canceladoPeloCliente) return ['admin','gerente','supervisor','comercial'].includes(window.currentUser?.role||'');
+          if(window.hgClienteCancelou(o)) return ['admin','gerente','supervisor','comercial'].includes(window.currentUser?.role||'');
           return true;
         })
         .sort((a,b)=>(a.horaIni||'').localeCompare(b.horaIni||''));
@@ -12808,7 +12879,7 @@ function osRenderAgenda(){
 
           // v15.74 — riscas horizontais: cliente cancelou (vermelho) / pedido fora do prazo (âmbar)
           let _stripeBg='', _stripeOut='';
-          if(o.canceladoPeloCliente){ _stripeBg='repeating-linear-gradient(0deg,#fecaca 0,#fecaca 5px,#fee2e2 5px,#fee2e2 10px)'; _stripeOut='outline:2px solid #dc2626;outline-offset:-2px;'; }
+          if(window.hgClienteCancelou(o)){ _stripeBg='repeating-linear-gradient(0deg,#fecaca 0,#fecaca 5px,#fee2e2 5px,#fee2e2 10px)'; _stripeOut='outline:2px solid #dc2626;outline-offset:-2px;'; }
           else if(o.cancelamentoPedido && o.cancelamentoPedido.foraPrazo){ _stripeBg='repeating-linear-gradient(0deg,#fde68a 0,#fde68a 5px,#fef3c7 5px,#fef3c7 10px)'; _stripeOut='outline:2px solid #d97706;outline-offset:-2px;'; }
 
           h+=`<div data-ev="1" draggable="true" class="${o.estado==='concluida'&&!_naoFatAg&&!_faturaEmitida?'ag-pulse-blue':''}"
@@ -12828,9 +12899,10 @@ function osRenderAgenda(){
               ${badge?`<span style="font-size:8px;font-weight:800;letter-spacing:.4px;color:${tx};opacity:.75;white-space:nowrap;">${badge}</span>`:''}
             </div>
             <div style="font-size:11px;color:${tx};opacity:.9;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${nomeCli}${morada?' · '+morada:''}${window.hgFracaoOS(o)?' · 🚪 '+window.hgFracaoOS(o):''}</div>
+            ${(o.contactNome||o.contactTel)?`<div style="font-size:10px;font-weight:700;color:${tx};opacity:.9;">📞 No local: ${[o.contactNome,o.contactTel].filter(Boolean).join(' · ')}</div>`:''}
             ${_cliAvisoTxt?`<div style="font-size:9px;font-weight:800;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:3px;padding:1px 5px;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;" title="${_cliAvisoTxt}">${_cliAvisoTxt}</div>`:''}
             ${srv?.nome?`<div style="font-size:10px;color:${tx};opacity:.7;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">🔧 ${srv.nome}</div>`:''}
-            ${o.canceladoPeloCliente
+            ${window.hgClienteCancelou(o)
               ? `<div style="font-size:9px;font-weight:800;color:#b91c1c;background:#fee2e2;border-radius:3px;padding:1px 5px;margin-top:2px;display:inline-block;" title="Cliente pediu cancelamento${o.cancelamentoCliente&&o.cancelamentoCliente.quando?' em '+new Date(o.cancelamentoCliente.quando).toLocaleString('pt-PT'):''}${o.cancelamentoCliente&&o.cancelamentoCliente.motivo?' · '+o.cancelamentoCliente.motivo:''}">🚫 Cancelado pelo cliente</div>`
               : (o.cancelamentoPedido && o.cancelamentoPedido.foraPrazo
                 ? `<div style="font-size:9px;font-weight:800;color:#92400e;background:#fef3c7;border:1px solid #fde68a;border-radius:3px;padding:1px 5px;margin-top:2px;display:inline-block;" title="Pedido de cancelamento fora do prazo — taxa 50€, só confirma após contacto${o.cancelamentoPedido.quando?' · '+new Date(o.cancelamentoPedido.quando).toLocaleString('pt-PT'):''}${o.cancelamentoPedido.motivo?' · '+o.cancelamentoPedido.motivo:''}">⚠️ Cancelam. fora do prazo (50€)</div>`
@@ -13549,6 +13621,7 @@ async function osDragDrop(evt, novaData, novoTecId){
     // MOVER — actualiza a OS existente (e reatribui o técnico se mudou)
     const novosTecs = mesmoTec ? os.tecnicos : [novoTecId];
     const updated = { ...os, data: novaData, tecnicos: novosTecs, alteradoEm: new Date().toISOString(), alteradoPor: window.currentUser?.id };
+    try{ updated.histAgend = window.hgHistAgendPush(os, updated, 'movida', 'arrastar na agenda'); }catch(e){}
     await window.fsSet('ordens', osId, updated);
     // refletir de imediato no cache local (evita a UI mostrar o técnico antigo)
     { const _o=(window.DB.ordens||[]).find(x=>x.id===osId); if(_o){ _o.data=novaData; _o.tecnicos=novosTecs; _o.alteradoEm=updated.alteradoEm; } }
@@ -14059,7 +14132,7 @@ function osAbrirDetalhe(id){
         ${moradaSrv?`&nbsp;<a href="#" onclick="event.preventDefault();_tecAbrirMaps('${id}','${(cli?.nome||'').replace(/'/g,"\\'")}',window.DB.clientes.find(x=>x.id==='${cli?.id}'));return false;" style="color:${_moradaCpOk?'#93c5fd':'#fde68a'};font-size:11px;">🗺️ ${_moradaCpOk?'Ir →':'⚠️ Ir →'}</a>`:''}
       </div>
       <div style="font-size:12px;opacity:.75;margin-top:2px;">📞 ${cli?.tel||'—'} &nbsp;·&nbsp; 🔧 ${srv?.nome||'—'}</div>
-      ${o.canceladoPeloCliente
+      ${window.hgClienteCancelou(o)
         ? `<div style="font-size:11px;margin-top:6px;background:rgba(220,38,38,.3);padding:4px 10px;border-radius:6px;display:inline-block;">🚫 Cancelado pelo cliente${o.cancelamentoCliente&&o.cancelamentoCliente.quando?' · '+new Date(o.cancelamentoCliente.quando).toLocaleString('pt-PT'):''}${o.cancelamentoCliente&&o.cancelamentoCliente.motivo?' · '+o.cancelamentoCliente.motivo:''}</div>`
         : `<div style="font-size:11px;margin-top:6px;background:rgba(16,185,129,.28);padding:4px 10px;border-radius:6px;display:inline-block;">✅ Agendamento confirmado${o.confirmacaoVistaEm?' · cliente viu em '+new Date(o.confirmacaoVistaEm).toLocaleString('pt-PT'):''}</div>`}
       ${o.naoRealizada?`<div style="font-size:11px;margin-top:6px;background:rgba(220,38,38,.35);padding:4px 10px;border-radius:6px;display:block;">🚫 Serviço não realizado${o.naoRealizadaEm?' · '+new Date(o.naoRealizadaEm).toLocaleString('pt-PT'):''} — ${o.motivoNaoRealizacao||''}${o.naoRealizadaPorNome?' · por '+o.naoRealizadaPorNome:''}${o.fotoLocal&&o.fotoLocal.url?` · <a href="${o.fotoLocal.url}" target="_blank" style="color:#fecaca;text-decoration:underline;">📷 ver foto do local</a>`:''}</div>`:''}
@@ -14322,9 +14395,10 @@ function osAbrirDetalhe(id){
   const _isTec = window.currentUser?.role==='tecnico';
   if(footer) footer.innerHTML=`
     <button class="btn btn-ghost" onclick="closeMo('mo-os-tec')">Fechar</button>
+    <button class="btn btn-sm" style="background:#0f2447;color:#fff;" onclick="hgAbrirHistAgend('${id}')">🕘 Histórico de agendamento</button>
     ${['admin','gerente','supervisor'].includes(window.currentUser?.role)?`<button class="btn btn-sm" style="background:#0f766e;color:#fff;" onclick="osVerEmailAgendamento('${id}')">📧 Ver email de agendamento</button>`:''}
     ${_podeProp?`<button class="btn btn-sm" style="background:linear-gradient(135deg,#7c3aed,#a855f7);color:#fff;" onclick="closeMo('mo-os-tec');propostaAbrir('${_osCli||''}')">📋 Enviar Proposta</button>`:''}
-    ${(_temRastr)?`<button class="btn btn-sm" style="background:#7c3aed;color:#fff;font-weight:700;" onclick="tecAbrirRetorno('${id}')">🔬 Agendar Retorno UV</button>`:''}
+    ${(_temRastr || ['admin','gerente','supervisor','comercial'].includes(window.currentUser?.role))?`<button class="btn btn-sm" style="background:#7c3aed;color:#fff;font-weight:700;" onclick="tecAbrirRetorno('${id}')">🔬 Agendar Retorno Traçador</button>`:''}
   `;
 }
 
@@ -15624,7 +15698,7 @@ function osRenderMinhas(){
 
   // Base: todas as OS do técnico (exceto canceladas)
   let minhas=(window.DB.ordens||[])
-    .filter(o=>(o.tecnicos||[]).includes(window.currentUser.id) && o.estado!=='cancelada' && !o.canceladoPeloCliente)
+    .filter(o=>(o.tecnicos||[]).includes(window.currentUser.id) && o.estado!=='cancelada' && !window.hgClienteCancelou(o))
     .sort((a,b)=>(a.data||'').localeCompare(b.data||'')||(a.horaIni||'').localeCompare(b.horaIni||''));
 
   if(q){
@@ -15661,7 +15735,7 @@ function osRenderMinhas(){
   } else if(filtro==='realizados'){
     // Trabalhos realizados — todos os relatórios já feitos (prontos ou enviados) por este técnico.
     minhas = (window.DB.ordens||[])
-      .filter(o=>(o.tecnicos||[]).includes(window.currentUser.id) && o.estado!=='cancelada' && !o.canceladoPeloCliente)
+      .filter(o=>(o.tecnicos||[]).includes(window.currentUser.id) && o.estado!=='cancelada' && !window.hgClienteCancelou(o))
       .filter(o=>{
         const rel=(window.DB.relatorios_pesquisa||[]).find(x=>x.id===o.id);
         return relatorioFeito(rel);
@@ -15699,7 +15773,7 @@ function osRenderMinhas(){
   // (independente do filtro escolhido), para os contadores serem sempre reais.
   const resumoEl=document.getElementById('tec-resumo-dia');
   if(resumoEl){
-    const todasHoje=(window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(window.currentUser.id) && o.data===hoje && o.estado!=='cancelada');
+    const todasHoje=(window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(window.currentUser.id) && o.data===hoje && o.estado!=='cancelada' && !window.hgClienteCancelou(o));
     const osHoje=todasHoje;
     const emCurso=osHoje.filter(o=>o.estado==='em_curso');
     const concluidasHoje=osHoje.filter(o=>o.estado==='concluida'||o.estado==='os_fechada');
@@ -15875,6 +15949,8 @@ function osRenderMinhas(){
               <span style="font-size:12px;color:#64748b;margin-left:auto;">${o.horaIni||'—'}${o.horaFim?'–'+o.horaFim:''}</span>
             </div>
             <div style="font-size:17px;font-weight:800;color:${cliEmFalta?'#b91c1c':'#1e293b'};line-height:1.25;margin-bottom:4px;">${nomeCliTec}</div>
+            ${window.hgFracaoOS(o)?`<div style="font-size:13px;font-weight:700;color:#0f2447;margin-bottom:3px;">🚪 Fração: ${window.hgFracaoOS(o)}</div>`:''}
+            ${(o.contactNome||o.contactTel)?`<div style="font-size:13px;font-weight:700;color:#b45309;margin-bottom:3px;">📞 Contacto no local: ${[o.contactNome,o.contactTel].filter(Boolean).join(' · ')}</div>`:''}
             <div style="font-size:13px;color:#475569;display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;line-height:1.5;">
               <span style="white-space:nowrap;">🔧 ${srv.nome||'—'}</span>
               <span style="color:#cbd5e1;">·</span>
@@ -16486,6 +16562,10 @@ async function tecConfirmarRetorno(){
 
   if(!data)   { toast('Seleccione a data do retorno.','⚠️'); return; }
   if(!horaIni){ toast('Indique a hora de início.','⚠️'); return; }
+  try{
+    const _cf = osVerificarSobreposicao(data, horaIni, horaFim, os.tecnicos||[], null);
+    if(_cf && _cf.length && !confirm('⚠️ Este retorno fica a menos de '+(window.HG_INTERVALO_AGEND_MIN||75)+' min de outro agendamento do técnico (OS '+_cf[0].os.id+', '+(_cf[0].os.horaIni||'')+').\n\nAgendar mesmo assim?')) return;
+  }catch(e){ console.warn('intervalo retorno',e); }
 
   const btn = document.querySelector('#mo-retorno-tec .btn-primary');
   if(btn){ btn.disabled=true; btn.textContent='⏳ A agendar...'; }
@@ -16524,6 +16604,7 @@ async function tecConfirmarRetorno(){
       criadoEm:      new Date().toISOString(),
       criadoPor:     window.currentUser?.id||'',
       criadoPorNome: window.currentUser?.name||'',
+      histAgend:     window.hgHistAgendPush(null, {data:data,horaIni:horaIni,horaFim:horaFim||'',tecnicos:os.tecnicos||[],estado:'agendada'}, 'retorno', 'Retorno de '+osOrigem),
       notificadoTecnico: false,
       notificadoEm:  new Date().toISOString(),
       horaIniReal:'', horaFimReal:'', iniciadoEm:'', concluidoEm:'',
@@ -17780,6 +17861,8 @@ function osAgendaPopover(evt,osId){
     </div>
     <div class="os-popover-body">
       <div class="os-popover-row">👤 <strong>${cli?.nome||'—'}</strong></div>
+      ${window.hgFracaoOS(o)?`<div class="os-popover-row">🚪 Fração: <strong>${window.hgFracaoOS(o)}</strong></div>`:''}
+      ${(o.contactNome||o.contactTel)?`<div class="os-popover-row">📞 No local: <strong>${[o.contactNome,o.contactTel].filter(Boolean).join(' · ')}</strong></div>`:''}
       ${cli?.tel?`<div class="os-popover-row">📞 ${cli.tel}</div>`:''}
       ${cli?.rua?`<div class="os-popover-row">📍 <span style="font-size:12px;">${[cli.rua,cli.localidade].filter(Boolean).join(', ')}</span></div>`:''}
       <div class="os-popover-row">🔧 ${srv?.nome||'—'}</div>
@@ -17998,6 +18081,7 @@ async function osCtxAlterarGuardar(osId){
     alteradoEm:   new Date().toISOString(),
     alteradoPor:  window.currentUser?.id,
   };
+  try{ if(window.hgHistMudou(o, updated)) updated.histAgend = window.hgHistAgendPush(o, updated, 'alterada', motivo); }catch(e){}
 
   // Guardar no Firestore
   await window.fsSet('ordens', osId, updated);
@@ -18017,7 +18101,7 @@ async function osCtxAlterarGuardar(osId){
   await window.osNotificarTecnicos(updated, 'alteracao');
 
   auditLog('os_alterada_rapido', `OS ${osId}: ${mudancas.join(', ')||'sem alterações'}`);
-  toast(`✅ OS ${osId} actualizada — cliente e técnico notificados!`, '✅');
+  toast(window.hgEditorSemEmail()?`✅ OS ${osId} actualizada — técnico notificado (cliente sem email).`:`✅ OS ${osId} actualizada — cliente e técnico notificados!`, '✅');
   osRenderAgenda();
 }
 
@@ -19743,7 +19827,7 @@ function rotCargaTecnico(tecId, data){
   const os=(window.DB.ordens||[]).filter(o=>
     (o.tecnicos||[]).includes(tecId) &&
     o.data===data &&
-    o.estado!=='cancelada'
+    o.estado!=='cancelada' && !window.hgClienteCancelou(o)
   );
   const horas=os.reduce((a,o)=>{
     const [sh,sm]=(o.horaIni||'00:00').split(':').map(Number);
@@ -19785,7 +19869,7 @@ window.osAgendaSugerirHorarios = async function(data, duracaoMin=90, tecId=null)
         let distKm = null;
         if(coordTec) {
           // Assumir cliente como ponto central do dia (ou usar o mais próximo)
-          const ordensDia = window.DB.ordens.filter(o=>o.data===data && (o.tecnicos||[]).includes(tec.id) && o.estado!=='cancelada');
+          const ordensDia = window.DB.ordens.filter(o=>o.data===data && (o.tecnicos||[]).includes(tec.id) && o.estado!=='cancelada' && !window.hgClienteCancelou(o));
           if(ordensDia.length) {
             const cli = window.DB.clientes.find(c=>c.id===ordensDia[0].clienteId);
             const cp = cli?.srvCp||cli?.cp;
@@ -19850,7 +19934,7 @@ async function rotTecnicoMaisProximoAsync(lat, lng, data, excluir=[]){
     // 2. Última OS do dia
     if(data){
       const osNoDia = (window.DB.ordens||[]).filter(o=>
-        o.data===data&&o.estado!=='cancelada'&&(o.tecnicos||[]).includes(u.id)
+        o.data===data&&o.estado!=='cancelada'&&!window.hgClienteCancelou(o)&&(o.tecnicos||[]).includes(u.id)
       ).sort((a,b)=>(b.horaIni||'').localeCompare(a.horaIni||''));
       if(osNoDia.length){
         const cli=(window.DB.clientes||[]).find(x=>x.id===osNoDia[0].clienteId);
@@ -20201,7 +20285,7 @@ function rotVerTodosMaps(data){
   (window.DB.localizacoes||[]).filter(l=>l.lat && l.online).forEach(l=>{ pontos.push(`${l.lat},${l.lng}`); nTec++; });
   // 2) Trabalhos do dia (todos os técnicos), por ordem de hora
   const ordens=(typeof getVisibleOrdens==='function'?getVisibleOrdens():(window.DB.ordens||[]))
-    .filter(o=> o.data===data && o.estado!=='cancelada' && !o.canceladoPeloCliente)
+    .filter(o=> o.data===data && o.estado!=='cancelada' && !window.hgClienteCancelou(o))
     .sort((a,b)=>(a.horaIni||'').localeCompare(b.horaIni||''));
   for(const o of ordens){
     const cli=(window.DB.clientes||[]).find(c=>c.id===o.clienteId);
@@ -22034,6 +22118,37 @@ function cfgEmailTplPreview(){
 
 // ── osEnviarEmailCliente — versão final consolidada ──────────
 window.osEnviarEmailCliente = async function(os, cli, srv, tipo, forcar=false){
+  // ── v16.60 — email de controlo (valor) para cada novo agendamento ──
+  try{
+    if(tipo==='nova' && !forcar && !window._osEmailPreview && os && os.id){
+      window._hgValorEnv = window._hgValorEnv || {};
+      const _k = os.id+'|'+(os.data||'')+'|'+(os.horaIni||'');
+      if(!window._hgValorEnv[_k]){
+        window._hgValorEnv[_k] = true;
+        const _srv = srv || (window.DB.servicos||[]).find(x=>x.id===os.servicoId) || {};
+        const _cli = cli || (window.DB.clientes||[]).find(x=>x.id===os.clienteId) || {};
+        const _tec = (os.tecnicos||[]).map(id=>(window.DB.users||[]).find(u=>u.id===id)?.name||'').filter(Boolean).join(', ');
+        const _f = v => (parseFloat(v)||0).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+        const _h1 = parseFloat(os.h1)||parseFloat(_srv.h1)||0, _hd = parseFloat(os.haddV)||parseFloat(_srv.hadd)||0;
+        const _net = parseFloat(os.net)||_h1, _tot = parseFloat(os.total)||0;
+        const _ass = `Novo agendamento ${os.id} — ${_cli.nome||''} — ${os.data||''} ${os.horaIni||''} — ${_f(_tot||_net)}`;
+        const _linhas = [
+          ['OS',os.id],['Cliente',_cli.nome||'—'],['Serviço',_srv.nome||'—'],['Data / hora',(os.data||'—')+' '+(os.horaIni||'')+(os.horaFim?' – '+os.horaFim:'')],
+          ['Técnico(s)',_tec||'—'],['1.ª hora (s/ IVA)',_f(_h1)],['Hora adicional (s/ IVA)',_f(_hd)],['Valor s/ IVA',_f(_net)],['Total c/ IVA',_f(_tot)],
+          ['Agendado por',window.currentUser?.name||'—']];
+        const _txt = _linhas.map(l=>l[0]+': '+l[1]).join('\n');
+        const _html = '<div style="font-family:Arial,sans-serif;font-size:14px;max-width:520px;"><h3 style="margin:0 0 10px;color:#0f2447;">Novo agendamento</h3><table style="border-collapse:collapse;width:100%;">'
+          + _linhas.map(l=>'<tr><td style="padding:6px 10px;border:1px solid #e2e8f0;background:#f8fafc;color:#64748b;">'+l[0]+'</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-weight:700;">'+String(l[1]).replace(/</g,'&lt;')+'</td></tr>').join('')+'</table></div>';
+        ejsEnviarComInit('agendamento',{to_email:window.HG_EMAIL_VALOR_AGEND,to_name:'Ronaldo Fialho',assunto:_ass,subject:_ass,corpo:_txt,message:_txt,body:_txt,content:_txt,html_body:_html,html_message:_html,tipo_email:'controlo_valor',os_id:os.id})
+          .catch(e=>console.warn('[email valor] falhou:',e&&e.message));
+      }
+    }
+  }catch(e){ console.warn('[email valor]',e); }
+  // ── v16.60 — edição feita pelo Aldo Levi / Ronaldo não envia email ao cliente ──
+  if(tipo==='alteracao' && !forcar && window.hgEditorSemEmail()){
+    try{ auditLog('email_nao_enviado','Alteração da OS '+(os&&os.id||'—')+' feita por '+(window.currentUser?.name||'')+' — sem email ao cliente (regra Aldo/Ronaldo)'); }catch(e){}
+    return;
+  }
   if(!cli?.email){ if(forcar) toast('❌ Cliente sem email registado.','⚠️'); return; }
 
   // ── Recolher dados ──────────────────────────────────────────
@@ -22079,8 +22194,35 @@ window.osEnviarEmailCliente = async function(os, cli, srv, tipo, forcar=false){
     concluida:    `O serviço foi concluído com sucesso. O relatório será enviado em breve.`,
   };
 
+  // ── Condições para fugas, infiltrações, videoinspeção e desentupimento ──
+  // Texto escrito uma só vez: serve o email em texto e o email em HTML.
+  const usaNovasCondicoes = ['nova','alteracao','lembrete'].includes(tipo||'nova')
+    && /fuga|infiltra|desentup|peritagem|pesquisa|inspe[cç]/i.test(srv2.nome||'');
+
+  const listaCondicoes = [
+    ['Horário de chegada', `O horário indicado é uma estimativa, com uma tolerância de até 60 minutos. Se prevermos um atraso superior, entraremos em contacto.`],
+    ['Âmbito da pesquisa', `Na pesquisa de fugas e infiltrações, o nosso trabalho limita-se à identificação do primeiro ponto de fuga de água ou do primeiro ponto de origem da infiltração. Não inclui reparações nem reposição de acabamentos, salvo acordo escrito.`],
+    ['Outros pontos de fuga ou infiltração', `A indicação de um ponto não significa que não existam outros. Se, depois de reparado o ponto identificado, a fuga ou a infiltração continuar devido a outro ponto, isso não constitui erro da nossa pesquisa, e uma nova pesquisa será cobrada como um novo trabalho.\nSe se comprovar que o ponto indicado estava errado, para além das margens e limitações descritas nestas condições, a reverificação não será cobrada.`],
+    ['Margem de segurança na localização de fugas de água', `- Áreas exteriores: até 5 metros em relação ao ponto assinalado.\n- Áreas interiores: até 1 metro em relação ao ponto assinalado.`],
+    ['Terraços, telhados e varandas', `Nas infiltrações nestes locais é impossível indicar o local exato, porque a água se espalha sob os revestimentos e impermeabilizações e pode surgir longe do ponto de entrada. É indicada a zona provável de origem.`],
+    ['Limitações dos equipamentos e métodos', `- Na videoinspeção, a sujidade, incrustações, raízes ou água acumulada podem ocultar anomalias ou ser confundidas com uma rotura.\n- Na termografia, uma ponte térmica ou condensação pode ser confundida com uma infiltração ou fuga.\n- Ruído, tipo de solo, profundidade ou condições meteorológicas podem afetar as leituras.\n- Em caso de avaria do equipamento, informaremos o cliente e a zona ficará assinalada como não verificada.\nRecomenda-se confirmar o ponto indicado (por exemplo, com sondagem localizada) antes de avançar com obras de maior dimensão.`],
+    ['Valores devidos quando não é possível concluir o serviço', `- Videoinspeção: se não puder ser realizada devido à sujidade do tubo, é devido o valor total da pesquisa.\n- Fuga de água não localizada: se ficar confirmada a existência de uma fuga, mas não for possível identificar o local, é devido apenas o valor de deslocação de 80 € + IVA.\n- Desentupimento: se não for possível realizá-lo, é devido o valor de deslocação de 80 € + IVA.\n- Cliente ausente ou acesso impedido: é devida uma taxa de deslocação de 80 € + IVA.`],
+    ['Traçador químico', `Sempre que for utilizado, é obrigatório regressar para fazer a leitura. O retorno é cobrado pelo valor de 120 € + IVA.`],
+    ['Manobras necessárias e quebras', `Para a execução do serviço pode ser necessário manusear passadores e torneiras, retirar e recolocar sanitas, abrir tampas de ralos e subir a telhados. O cliente autoriza estas manobras e não nos responsabilizamos por quebras ou avarias resultantes do desgaste, idade, corrosão, calcificação, fragilidade ou má instalação das peças, loiças, telhas ou outros elementos.`],
+    ['Acesso, presença e informação', `Durante toda a intervenção deve estar presente uma pessoa maior de idade responsável pelo imóvel. O cliente deve garantir o acesso a todos os locais necessários (incluindo, quando aplicável, frações vizinhas), água e eletricidade ligadas, e informar sobre reparações anteriores e o traçado das tubagens.`],
+    ['Pagamento e relatório', `O serviço é pago no final da pesquisa, no local. Salvo o previsto nos valores devidos quando não é possível concluir o serviço, o pagamento é devido mesmo que não se encontre fuga ou infiltração. O relatório, quando aplicável, é entregue até 5 dias úteis após a conclusão do trabalho e a confirmação do pagamento.`],
+    ['Comunicações do técnico', `Nenhum comunicado verbal do técnico é aceite como argumento para qualquer questionamento. Só nos manifestamos após a entrega do relatório escrito e enviado.`],
+    ['Proteção de dados (RGPD)', `Os dados pessoais do cliente são tratados apenas para efeitos da prestação e faturação deste serviço, nos termos da legislação aplicável.`],
+    ['Direitos legais', `Estas condições não afastam os direitos legais do cliente.`],
+  ];
+  const textoAceitacao = `Leia as condições acima. Se não concordar com alguma delas, responda por escrito para ${emailR} antes do início do serviço. A falta de oposição, juntamente com a permissão para o técnico iniciar os trabalhos, é entendida como aceitação destas condições.`;
+
   // ── Condições de serviço — incluídas no email ao cliente ──
-  const condicoes = !isCancelamento ? `
+  const condicoes = usaNovasCondicoes
+    ? `CONDIÇÕES DO SERVIÇO\n────────────────────────\n`
+      + listaCondicoes.map(([t,x],i)=>`${i+1}. ${t.toUpperCase()}\n${x}`).join('\n\n')
+      + `\n\nACEITAÇÃO DAS CONDIÇÕES\n${textoAceitacao}\n────────────────────────\n\n`
+    : !isCancelamento ? `
 INFORMAÇÕES IMPORTANTES
 ────────────────────────
 🕐 Horário de chegada
@@ -22155,7 +22297,15 @@ Os dados pessoais do cliente são tratados apenas para efeitos da prestação e 
   const headerBg2    = isCancelamento ? '#b91c1c' : '#1e3a5f';
   const headerTxt2   = isCancelamento ? '❌ Cancelamento de Agendamento' : tipo==='alteracao' ? '✏️ Actualização de Agendamento' : tipo==='lembrete' ? '🔔 Lembrete de Agendamento' : '✅ Agendamento Confirmado';
 
-  const condicoesHtml = !isCancelamento ? `
+  const condicoesHtml = usaNovasCondicoes ? `
+    <div style="margin-top:20px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 18px;">
+      <div style="font-size:12px;font-weight:800;color:#1e3a5f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;">ℹ️ Condições do serviço</div>
+      ${listaCondicoes.map(([t,x],i)=>`<div style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;">
+        <div style="font-size:12px;font-weight:700;color:${i===0?'#b91c1c':'#374151'};margin-bottom:3px;">${i===0?'<mark style="background:#fef08a;color:#b91c1c;">':''}${i+1}. ${t}${i===0?'</mark>':''}</div>
+        <div style="font-size:12px;color:#64748b;line-height:1.6;">${i===0?'<mark style="background:#fef08a;color:#b91c1c;font-weight:700;">':''}${x.replace(/\n/g,'<br>')}${i===0?'</mark>':''}</div>
+      </div>`).join('')}
+      <div style="font-size:12px;color:#1a202c;line-height:1.6;"><strong>Aceitação das condições:</strong> ${textoAceitacao}</div>
+    </div>` : !isCancelamento ? `
     <div style="margin-top:20px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 18px;">
       <div style="font-size:12px;font-weight:800;color:#1e3a5f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;">ℹ️ Informações Importantes</div>
 
@@ -25906,7 +26056,7 @@ function rpVerRelatorio(osId){
   }
 
   // Observação do técnico para a administração (não vai para o cliente)
-  if(['admin','gerente','supervisor'].includes(window.currentUser?.role) && (c.obsAdmin||'').trim()){
+  if(['admin','gerente','supervisor','comercial'].includes(window.currentUser?.role) && (c.obsAdmin||'').trim()){
     const bx=document.createElement('div');
     bx.style.cssText='background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13.5px;color:#78350f;white-space:pre-wrap;';
     bx.innerHTML='<strong>📌 Observação do técnico (só a administração vê)</strong>\n'+String(c.obsAdmin).replace(/&/g,'&amp;').replace(/</g,'&lt;')
@@ -28386,6 +28536,7 @@ async function osNaoRealizada(osId){
   if(typeof auditLog==='function') auditLog('os_nao_realizada',`OS ${osId} não realizada por ${window.currentUser?.name}. Motivo: ${motivo}`);
   if(typeof osRenderAgenda==='function') osRenderAgenda();
   if(typeof osRenderMinhas==='function') osRenderMinhas();
+  try{ window.hgVoltarInicio(); }catch(e){}
 }
 window.osNaoRealizada = osNaoRealizada;
 
@@ -29167,7 +29318,7 @@ function agMapaRender(){
 
   const _hojeMapa = new Date().toISOString().slice(0,10);
   const _osHoje = (typeof getVisibleOrdens==='function'?getVisibleOrdens():(window.DB.ordens||[]))
-    .filter(o=> o.data===_hojeMapa && o.estado!=='cancelada' && !o.canceladoPeloCliente);
+    .filter(o=> o.data===_hojeMapa && o.estado!=='cancelada' && !window.hgClienteCancelou(o));
 
   if(!locs.length && !_osHoje.length){
     if(semLoc){ semLoc.style.display='block'; }
@@ -29254,7 +29405,7 @@ async function agMapaRenderOS(){
   if(!_agMapaInst) return outBounds;
   const today = new Date().toISOString().slice(0,10);
   const ordens = (typeof getVisibleOrdens==='function'?getVisibleOrdens():(window.DB.ordens||[]))
-    .filter(o=> o.data===today && o.estado!=='cancelada' && !o.canceladoPeloCliente);
+    .filter(o=> o.data===today && o.estado!=='cancelada' && !window.hgClienteCancelou(o));
   const vivos = new Set();
   let semLoc = 0;
   for(const o of ordens){
@@ -36658,7 +36809,8 @@ window.cliHistoricoImprimir = function(cliId){
       try{ auditLog('os_nao_executada','OS '+osId+' não executada: '+motivo); }catch(e){}
     }catch(e){ T('❌ Não foi possível registar: '+(e.message||'sem ligação'),'❌'); return; }
     T('Registado. A administração vai definir o valor.','✅');
-    if(typeof aposFechar==='function') aposFechar();
+    try{ if(typeof aposFechar==='function') aposFechar(); }catch(e){ console.error('aposFechar',e); }
+    finally{ try{ window.hgVoltarInicio(); }catch(e){} }
   };
 
   // ── Admin: definir valor e encerrar ─────────────────────────
@@ -39219,11 +39371,13 @@ window.abrirApresentacaoGrupo = function(){
       +'<b>Serviço</b><span>'+esc(srv.nome||'—')+'</span>'
       +(os.tipoAnomalia?'<b>Problema</b><span><strong>'+esc(os.tipoAnomalia)+'</strong></span>':'')
       +'<b>Morada</b><span>'+esc(mp.morada||'—')+'</span>'
-      +((os.contactNome||os.contactTel)?'<b>No local</b><span>'+esc([os.contactNome,os.contactTel].filter(Boolean).join(' · '))+'</span>':'')
+      +(window.hgFracaoOS(os)?'<b>Fração</b><span><strong>'+esc(window.hgFracaoOS(os))+'</strong></span>':'')
+      +((os.contactNome||os.contactTel)?'<b>Contacto no local</b><span><strong>'+esc([os.contactNome,os.contactTel].filter(Boolean).join(' · '))+'</strong></span>':'')
       +(!ehTec()&&tecs.length>1?'<b>Equipa</b><span>'+esc(tecs.join(', '))+'</span>':'')
       +'</div><div class="ofc-acts">'
       +(mp.cpOk?'<button class="ofc-act" onclick="_tecAbrirMaps(\''+os.id+'\',\'\',(window.DB.clientes||[]).find(x=>x.id===\''+os.clienteId+'\'))">🧭 Navegar</button>':'')
       +((cli.tel||os.contactTel)?'<a class="ofc-act" href="tel:'+esc(os.contactTel||cli.tel)+'">📞 Ligar</a>':'')
+      +'<button class="ofc-act" onclick="hgAbrirHistAgend(\''+os.id+'\')">🕘 Histórico de agendamento</button>'
       +(os.clienteId?'<button class="ofc-act" onclick="ofcHistorico()">📚 Histórico do cliente'+(ultimosAtendimentos(os,50).length?' ('+ultimosAtendimentos(os,50).length+')':'')+'</button>':'')
       +'</div>'
       +(obsCom?'<div class="ofc-nota" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a5f;"><strong>💬 Observação do comercial</strong>\n'+esc(obsCom)+'</div>':'')
@@ -40369,7 +40523,7 @@ window.abrirApresentacaoGrupo = function(){
   const precisaValidar=id=>{ const r=relDe(id); return !!(r && r.relatorioEstado==='preliminar'); };
   const pendentes=()=>(window.DB.mensagens_internas||[])
     .filter(m=>m.tipo==='relatorio_validar' && !m.validado && !m.arquivado && precisaValidar(m.osId))
-    .sort((a,b)=>(b.criadoEm||'').localeCompare(a.criadoEm||''));
+    .sort((a,b)=>{ const na=parseInt(String(a.osId||'').replace(/\D/g,''))||0, nb=parseInt(String(b.osId||'').replace(/\D/g,''))||0; return na-nb || String(a.osId||'').localeCompare(String(b.osId||'')); });   // por número de OS (crescente)
   const vistos=new Set();
 
   function atualizar(){
@@ -40555,7 +40709,7 @@ window.abrirApresentacaoGrupo = function(){
       const box=document.getElementById('search-results'); if(!box) return;
       q=String(q||'').trim().toLowerCase(); if(!q){ box.style.display='none'; return; }
       const meu=window.currentUser.id;
-      const res=(window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(meu) && o.estado!=='cancelada').filter(o=>{
+      const res=(window.DB.ordens||[]).filter(o=>(o.tecnicos||[]).includes(meu) && o.estado!=='cancelada' && !window.hgClienteCancelou(o)).filter(o=>{
         const cli=(window.DB.clientes||[]).find(x=>x.id===o.clienteId)||{};
         return (o.id+' '+(cli.nome||o.clienteNomeSnapshot||'')).toLowerCase().includes(q);
       }).slice(0,12);

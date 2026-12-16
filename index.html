@@ -3,6 +3,9 @@
 <head>
 <script>
 // v16.61 — Retorno de rastreador químico pedido pelo técnico: o cartão da OS na agenda do admin fica laranja, a piscar e com 'RETORNO SOLICITADO'; técnico recebe aviso bem visível (botão vermelho + janela) quando tem mensagem da administração.
+// v16.63 — Lâmpada UV marcada nos equipamentos = leitura feita → não sugere nem agenda retorno; 'Relatórios a validar' e a lista de OS fora da comissão mostram o dia e a hora em que o técnico enviou o relatório.
+// v16.62 — Técnico: sem mensagens fixas; aviso só no acesso / informação em falta com "Clique aqui".
+// v16.61 — Relatório validado sai logo da lista de validação (corrigido para todos os administradores); nova ferramenta 🧹 Limpar testes.
 // v16.50 — Comissões (novo motor): base = Receita por técnico; comissão no mês do pagamento; relatório até 5 dias desde o início da OS; garantia nunca mais entra + abatimento com saldo que transita; relatório transparente (conciliação receita→base, OS excluídas com motivo); tudo imprimível.
 // v16.49 — Relatório entregue depois de 4 dias não entra no cálculo (prazo 2→4 dias), com aviso ao técnico; ecrã do técnico sem a palavra 'comissão' (Meu desempenho).
 // v16.49 — Técnico: resumo diário (1.º acesso) dos seus relatórios em aberto / para validar.
@@ -6620,8 +6623,10 @@ function captureInvoice(e){
 
     // ── Verificação inteligente com IA ────────────────────────
     try{
-      const base64Data=original.split(',')[1];
-      const mediaType=file.type||'image/jpeg';
+      // v16.61 — a foto original do telemóvel (muitos MB) passa o limite de 5 MB por imagem da API: envia versão reduzida
+      const _aiUrl=await _compressImageDataUrl(original, 1800, 0.8);
+      const base64Data=_aiUrl.split(',')[1];
+      const mediaType=(_aiUrl.indexOf('data:image/jpeg')===0)?'image/jpeg':(file.type||'image/jpeg');
 
       // Mostrar indicador de carregamento na área da foto
       const prevEl=document.getElementById('d-photo-preview');
@@ -6681,7 +6686,7 @@ Se não conseguires ler algum campo, deixa-o em branco. Se a imagem não for uma
       document.getElementById('desp-ai-loading')?.remove();
 
       let parsed=null;
-      try{ parsed=JSON.parse(txt.replace(/```json|```/g,'').trim()); }catch(e){}
+      try{ parsed=JSON.parse(txt.replace(/```json|```/g,'').trim()); }catch(e){ try{ const _m=txt.match(/\{[\s\S]*\}/); if(_m) parsed=JSON.parse(_m[0]); }catch(e2){} }
 
       if(parsed){
         // Preencher campos automaticamente
@@ -7246,7 +7251,13 @@ window.hgComissaoMotivoRegras = function(o){
   if(t===null) return 'Relatório não concluído / não disponibilizado à administração';
   if(t>0){
     const limite=new Date(d+'T23:59:59').getTime()+window.HG_COMISSAO_PRAZO_REL_DIAS*86400000;
-    if(t>limite) return 'Relatório disponibilizado fora do prazo de '+window.HG_COMISSAO_PRAZO_REL_DIAS+' dias após o trabalho';
+    if(t>limite){
+      const _p=n=>String(n).padStart(2,'0'), _f=ms=>{ const x=new Date(ms); return _p(x.getDate())+'/'+_p(x.getMonth()+1)+'/'+x.getFullYear()+' '+_p(x.getHours())+':'+_p(x.getMinutes()); };
+      const _rel=((window.DB&&window.DB.relatorios_pesquisa)||[]).find(r=>r.id===o.id)||{};
+      const _L={prontoEm:'relatório pronto',fechadoEm:'OS fechada',definitivoEm:'relatório validado',enviadoEm:'enviado ao cliente'};
+      const _k=Object.keys(_L).find(k=>_rel[k] && new Date(_rel[k]).getTime()===t);
+      return 'Relatório disponibilizado fora do prazo de '+window.HG_COMISSAO_PRAZO_REL_DIAS+' dias após o trabalho — entregue em '+_f(t)+(_k?' ('+_L[_k]+')':' (OS concluída)')+'; limite '+_f(limite).slice(0,10);
+    }
   }
   if(!window.hgOSRecebida(o)) return 'Pagamento ainda não recebido (falta a baixa no sistema)';
   return '';
@@ -23408,11 +23419,21 @@ function hgEhRastreadorQuimico(txt){
   return /rastreador|corante|fluoresc|tracador|lampada\s+uv|\buv\b/.test(t);
 }
 window.hgEhRastreadorQuimico=hgEhRastreadorQuimico;
+// v16.63 — Lâmpada UV marcada nos equipamentos = a leitura do rastreador já foi feita nesta visita → NÃO há retorno a agendar
+function hgTemLampadaUV(l){ return (Array.isArray(l)?l:[]).some(function(x){ return /l.{1,2}mpada\s*uv/i.test(String(x||'')); }); }
+window.hgTemLampadaUV=hgTemLampadaUV;
+// pedido de retorno "automático" (texto pré-preenchido) deixa de contar quando a Lâmpada UV está marcada (também nos relatórios já guardados)
+window.hgPedeRetornoRel=function(c){
+  if(!c||!c.pedeRetorno) return false;
+  if(hgTemLampadaUV(c.equipamentos) && String(c.obsAdmin||'').trim()==='Marcar retorno para leitura do rastreador químico.') return false;
+  return true;
+};
 function rpTemRastreadorQuimico(osId){
   const rel = (window.DB.relatorios_pesquisa||[]).find(x=>x.id===osId);
   if(!rel) return false;
   const mets = rel.campos?.metodologias||[];
   const equips = rel.campos?.equipamentos||[];
+  if(hgTemLampadaUV(equips)) return false;
   return mets.some(hgEhRastreadorQuimico) || equips.some(hgEhRastreadorQuimico);
 }
 
@@ -24906,7 +24927,7 @@ function rpAbrirFormulario(osId, preserveTemp){
         style="font-size:13px;">${c.sugestao||''}</textarea>
     </div>
 
-    ${[...metsGuardadas].some(m=>hgEhRastreadorQuimico(m)) ? `
+    ${([...metsGuardadas].some(m=>hgEhRastreadorQuimico(m)) && !hgTemLampadaUV(c.equipamentos)) ? `
     <div style="margin-top:16px;background:#faf5ff;border:2px solid #7c3aed;border-radius:10px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>
         <div style="font-size:13px;font-weight:700;color:#6d28d9;">🔬 Rastreador Químico / Traçador UV detectado</div>
@@ -26082,7 +26103,7 @@ function rpVerRelatorio(osId){
     const bx=document.createElement('div');
     bx.style.cssText='background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13.5px;color:#78350f;white-space:pre-wrap;';
     bx.innerHTML='<strong>📌 Observação do técnico (só a administração vê)</strong>\n'+String(c.obsAdmin).replace(/&/g,'&amp;').replace(/</g,'&lt;')
-      +(c.pedeRetorno?'\n<button class="btn btn-sm" style="margin-top:8px;background:#7c3aed;color:#fff;" onclick="agendarRetornoRastreador(\''+osId+'\')">🔬 Agendar retorno</button>':'');
+      +(window.hgPedeRetornoRel(c)?'\n<button class="btn btn-sm" style="margin-top:8px;background:#7c3aed;color:#fff;" onclick="agendarRetornoRastreador(\''+osId+'\')">🔬 Agendar retorno</button>':'');
     document.getElementById('rp-ver-body').prepend(bx);
   }
 
@@ -37629,17 +37650,25 @@ window.cliHistoricoImprimir = function(cliId){
   async function ocrDoc(file,prompt){
     const key=((window._emailCfg&&window._emailCfg.claudeApiKey)||(window.DB&&window.DB.emailConfig&&window.DB.emailConfig.claudeApiKey)||'');
     if(!key) throw new Error('SEM_CHAVE');
-    const b64=await readB64(file);
     const isPdf=file.type==='application/pdf';
+    let b64, mt=file.type||'image/jpeg';
+    if(isPdf){ b64=await readB64(file); }
+    else{
+      // v16.61 — fotos do telemóvel são grandes (limite da API: 5 MB por imagem): reduz antes de enviar
+      const full=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(new Error('falha a ler o ficheiro'));r.readAsDataURL(file);});
+      const small=(typeof _compressImageDataUrl==='function')?await _compressImageDataUrl(full,1800,0.8):full;
+      b64=small.split(',')[1]; mt=(small.indexOf('data:image/jpeg')===0)?'image/jpeg':mt;
+    }
     const block=isPdf?{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}}
-                     :{type:'image',source:{type:'base64',media_type:file.type||'image/jpeg',data:b64}};
+                     :{type:'image',source:{type:'base64',media_type:mt,data:b64}};
     const resp=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',
       headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model:'claude-sonnet-5',max_tokens:1000,messages:[{role:'user',content:[block,{type:'text',text:prompt}]}]})});
-    if(!resp.ok) throw new Error('API '+resp.status);
+    if(!resp.ok){ let m=''; try{ const j=await resp.json(); m=(j.error&&(j.error.message||j.error.type))||''; }catch(e){} throw new Error('API '+resp.status+(m?': '+String(m).replace(/[<>]/g,''):'')); }
     const data=await resp.json();
     const txt=(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('');
-    return JSON.parse(txt.replace(/```json|```/g,'').trim());
+    const mm=txt.match(/\{[\s\S]*\}/);
+    return JSON.parse((mm?mm[0]:txt).replace(/```json|```/g,'').trim());
   }
 
   // ---------- formulário: FATURA ----------
@@ -39983,7 +40012,7 @@ window.abrirApresentacaoGrupo = function(){
     renderMetEq(); sujo(); obsAdmAuto(); atualizarFaltas();
   };
   const RETORNO_TXT='Marcar retorno para leitura do rastreador químico.';
-  const temRastr=()=>[...(S.c.metodologias||[]),...(S.c.equipamentos||[])].some(m=>/rastreador|tra[cç]ador|corante|\buv\b|alagamento/i.test(m));
+  const temRastr=()=>{ if((S.c.equipamentos||[]).some(m=>/l.{1,2}mpada\s*uv/i.test(String(m||'')))) return false; /* v16.63 — Lâmpada UV marcada = leitura feita, sem retorno */ return [...(S.c.metodologias||[]),...(S.c.equipamentos||[])].some(m=>/rastreador|tra[cç]ador|corante|\buv\b|alagamento/i.test(m)); };
   window.ofcObsAdm=function(v){ S.c.obsAdmin=v; S.obsAdmTocado=true; sujo(); };
   window.ofcObsAdd=async function(btn){
     const os=getOS(); if(!os) return;
@@ -40263,11 +40292,21 @@ window.abrirApresentacaoGrupo = function(){
     else if(!S.sigCli) f.push('assinatura do cliente');
     return f;
   }
+  window.ofcIrPara=function(txt){
+    const t=String(txt||'');
+    const id=/local inspecionado/.test(t)?'ofc-locinsp':/metodologia|equipamento/.test(t)?'ofc-meteq':/conclus/.test(t)?'ofc-concl':/sugest/.test(t)?'ofc-sugestao':/pagamento/.test(t)?'ofc-g-pag':/planta/.test(t)?'ofc-g-planta':'ofc-btn-main';
+    const el=document.getElementById(id)||document.getElementById('ofc-btn-main'); if(!el) return;
+    try{ el.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){}
+    try{ el.style.transition='box-shadow .3s'; el.style.boxShadow='0 0 0 4px #f97316'; setTimeout(()=>{ el.style.boxShadow=''; },2500); }catch(e){}
+    try{ if(/^(TEXTAREA|INPUT)$/.test(el.tagName)) el.focus(); }catch(e){}
+  };
   function atualizarFaltas(){
     const os=getOS(); const el=$('ofc-faltas'); if(!os||!el) return;
     const f=faltas(os);
     el.className='ofc-falta'+(f.length?'':' ok');
-    el.innerHTML=f.length?('<strong>Falta para fechar:</strong> '+f.map(esc).join(' · ')):'✅ Tudo preenchido — podes fechar a OS.';
+    // v16.62 — cada campo em falta tem "👉 Clique aqui" que leva ao sítio a preencher; quando tudo está preenchido a mensagem fecha
+    el.style.display=f.length?'':'none';
+    el.innerHTML=f.length?('<strong>Falta para fechar:</strong>'+f.map(x=>'<div style="margin-top:6px;">• '+esc(x)+' — <a href="#" onclick="ofcIrPara(this.dataset.f);return false;" data-f="'+esc(x)+'" style="color:#1d4ed8;font-weight:800;text-decoration:underline;">👉 Clique aqui</a></div>').join('')):'';
     const bm=$('ofc-btn-main'); if(bm && bm.classList.contains('close') && /^✅ Fechar OS/.test(bm.textContent)) bm.textContent='✅ Fechar OS'+(f.length?' · faltam '+f.length:'');
     const n2=$('ofc-n2'); const relOk=!f.some(x=>!/pagamento|assinatura|quem assina/.test(x)); if(n2) n2.classList.toggle('ok', relOk);
   }
@@ -40565,6 +40604,10 @@ window.abrirApresentacaoGrupo = function(){
   const vistos=new Set();
 
   function atualizar(){
+    // v16.61 — o painel redesenha-se SEMPRE (antes só quem recebe alertas o via atualizar-se: o relatório validado ficava na lista)
+    try{ const _vp=document.getElementById('val-painel'); if(_vp && _vp.classList.contains('on')) desenhar(); }catch(e){}
+    try{ if(typeof renderSidebar==='function' && ehGestao()) renderSidebar(); }catch(e){}
+    try{ if(document.getElementById('rp-home-cards') && typeof rpRenderHomeCards==='function') rpRenderHomeCards(); }catch(e){}
     const pill=document.getElementById('val-pill'); if(!pill) return;
     if(!ehGestao() || !recebeAlerta()){ pill.style.display='none'; return; }
     const p=pendentes();
@@ -40626,9 +40669,10 @@ window.abrirApresentacaoGrupo = function(){
     return '<div style="font-size:12.5px;color:#64748b;margin:0 0 8px;">'+((q||tecF)?(lista.length+' de '+p.length+' relatório(s)'):(p.length+' relatório(s) a validar'))+'</div>'+
             (lista.length?lista.map(m=>'<div class="vp-item"><div style="font-weight:800;color:#0f2447;">'+esc(m.osId)+' · '+esc(m.clienteNome||'—')+'</div>'
         +'<div style="font-size:12.5px;color:#64748b;margin-top:3px;">'+esc(m.tecnicoNome||'')+' · '+(m.motivo==='edicao'?'corrigido pelo técnico':'OS fechada')+' · '+new Date(m.criadoEm).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</div>'
+        +(()=>{ const _o=(window.DB.ordens||[]).find(x=>x.id===m.osId); const _t=(_o&&typeof window.hgEnviadoTxt==='function')?window.hgEnviadoTxt(_o):'—'; return '<div style="font-size:12.5px;color:#0369a1;font-weight:700;margin-top:3px;">📤 Enviado pelo técnico em '+esc(_t!=='—'?_t:new Date(m.criadoEm).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))+'</div>'; })()
         +(()=>{ const r=relDe(m.osId), o=((r&&r.campos&&r.campos.obsAdmin)||m.obsAdmin||'').trim(); return o?'<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:9px 11px;margin-top:8px;font-size:13.5px;color:#78350f;white-space:pre-wrap;"><strong>📌 Observação do técnico</strong>\n'+esc(o)+'</div>':''; })()
         +'<div class="vp-acts"><button onclick="valVer(\''+esc(m.osId)+'\')">👁 Ver</button>'
-        +(()=>{ const r=relDe(m.osId); return (r&&r.campos&&r.campos.pedeRetorno)?'<button style="background:#f5f3ff;border-color:#7c3aed;color:#6d28d9;" onclick="valRetorno(\''+esc(m.osId)+'\')">🔬 Agendar retorno</button>':''; })()
+        +(()=>{ const r=relDe(m.osId); return (r&&r.campos&&window.hgPedeRetornoRel(r.campos))?'<button style="background:#f5f3ff;border-color:#7c3aed;color:#6d28d9;" onclick="valRetorno(\''+esc(m.osId)+'\')">🔬 Agendar retorno</button>':''; })()
         +'<button onclick="valRever(\''+esc(m.osId)+'\')">✏️ Rever</button>'
         +'<button class="ok" onclick="valValidar(\''+esc(m.osId)+'\')">✅ Validar</button></div></div>').join('')
         :'<div style="text-align:center;padding:24px;color:#16a34a;font-weight:700;">Tudo validado ✅</div>');
@@ -40639,7 +40683,8 @@ window.abrirApresentacaoGrupo = function(){
     const _it=document.getElementById('val-itens');
     if(_it && document.getElementById('val-busca')){ const _st=document.getElementById('val-tec'); if(_st) _st.innerHTML=tecOpcoesHtml(); _it.innerHTML=itensHtml(); return; }   // não perde o foco da pesquisa
     el.innerHTML='<div style="display:flex;align-items:center;margin-bottom:12px;"><strong style="font-size:17px;color:#0f2447;">Relatórios a validar</strong>'
-      +'<button onclick="document.getElementById(\'val-painel\').classList.remove(\'on\')" style="margin-left:auto;border:0;background:#f1f5f9;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;">✕</button></div>'
+      +'<button onclick="hgLimparTestes()" style="margin-left:auto;margin-right:8px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer;">🧹 Limpar testes</button>'
+      +'<button onclick="document.getElementById(\'val-painel\').classList.remove(\'on\')" style="border:0;background:#f1f5f9;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;">✕</button></div>'
       +'<div style="font-size:13px;color:#64748b;margin-bottom:10px;">Fechados pelos técnicos como preliminares. Só depois de validados podem ser enviados ao cliente.</div>'
       +'<input id="val-busca" type="search" inputmode="search" autocomplete="off" placeholder="🔍 Pesquisar nº da OS, cliente ou técnico" value="'+esc(window._valBusca||'')+'" oninput="valFiltrar(this.value)" style="width:100%;font-size:16px;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;margin-bottom:12px;box-sizing:border-box;">'
       +'<div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;"><select id="val-tec" onchange="valFiltrarTec(this.value)" style="flex:1;font-size:15px;padding:11px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;">'+tecOpcoesHtml()+'</select>'
@@ -40664,7 +40709,11 @@ window.abrirApresentacaoGrupo = function(){
   if(typeof _tornar==='function'){
     window.rpTornarDefinitivo=async function(osId){
       const r=await _tornar.apply(this, arguments);
-      if(!precisaValidar(osId)) await marcarValidado(osId);
+      if(!precisaValidar(osId)){
+        const _m=(window.DB.mensagens_internas||[]).find(x=>x.tipo==='relatorio_validar'&&x.osId===osId); if(_m) _m.validado=true;   // sai da lista já
+        atualizar();
+        await marcarValidado(osId);
+      }
       atualizar();
       return r;
     };
@@ -41470,6 +41519,16 @@ window.abrirApresentacaoGrupo = function(){
     return String((o&&o.data)||'').slice(0,10);
   };
 
+  // v16.63 — dia e hora em que o técnico enviou o relatório + de que registo vem essa data
+  window.hgEnviadoTxt=function(o){
+    const t=(typeof window.hgRelDisponibilizadoEm==='function')?window.hgRelDisponibilizadoEm(o):null;
+    if(!t) return '—';
+    const x=new Date(t), rel=((window.DB&&window.DB.relatorios_pesquisa)||[]).find(r=>r.id===(o&&o.id))||{};
+    const L={prontoEm:'relatório pronto',fechadoEm:'OS fechada',definitivoEm:'validado pela administração',enviadoEm:'enviado ao cliente'};
+    const k=Object.keys(L).find(k=>rel[k] && new Date(rel[k]).getTime()===t);
+    return fmtD(dISO(t))+' às '+p2(x.getHours())+':'+p2(x.getMinutes())+' ('+(k?L[k]:'OS concluída')+')';
+  };
+
   // ── avaliação do relatório (prazo de 5 dias desde o início da OS) ──
   function avalRelatorio(o){
     const d=String(o.data||'').slice(0,10);
@@ -41482,7 +41541,7 @@ window.abrirApresentacaoGrupo = function(){
       if(Date.now()>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório não entregue à administração no prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};
       return {pend:true, grupo:'pendente', txt:'Relatório ainda por entregar — prazo até '+limTxt+' ('+dias+' dias desde o início da OS, '+fmtD(ini)+')'};
     }
-    if(t>0 && t>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório entregue a '+fmtD(dISO(t))+', fora do prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};
+    if(t>0 && t>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório enviado pelo técnico a '+window.hgEnviadoTxt(o)+', fora do prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};
     return {ok:true};
   }
   // compatibilidade com código antigo
@@ -41898,65 +41957,201 @@ window.abrirApresentacaoGrupo = function(){
 
 </script>
 <script>
-// v16.61 — Técnico: aviso bem visível quando recebe uma mensagem da administração
-//  • botão fixo vermelho a piscar ("💬 N mensagem(ns) da administração") enquanto houver mensagens por ler, por cima de qualquer ecrã (incl. OS de campo)
-//  • janela de aviso (fica até o técnico tocar) quando chega uma mensagem nova — e também no 1.º acesso se já houver mensagens por ler
-//  • ao abrir a mensagem fica marcada como lida e a administração vê "✓✓ lida"
+// v16.62 — Técnico: SEM mensagens fixas no ecrã. O aviso só aparece:
+//  • no acesso (1× por sessão) e quando chega uma mensagem nova da administração;
+//  • quando há informação em falta (ex.: relatório por entregar) → linha com "👉 Clique aqui" que leva ao sítio a corrigir;
+//  • depois de corrigido, a linha desaparece e, se não sobrar nada, o aviso fecha sozinho.
 (function(){
-  const ADM=['admin','gerente','supervisor'];
+  const ADM=['admin','gerente','supervisor','comercial'];
   const me=()=>window.currentUser;
   const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // limpa o botão fixo da versão anterior, se existir
+  try{ document.getElementById('hg-msg-fab')?.remove(); }catch(e){}
   function porLer(){
-    const u=me(); if(!u||ADM.includes(u.role)) return [];
+    const u=me();
     return ((window.DB&&window.DB.mensagens_internas)||[])
       .filter(m=>m.tipo==='chat'&&m.threadId===u.id&&m.deRole==='adm'&&!m.lidoEm)
       .sort((a,b)=>String(a.criadoEm).localeCompare(String(b.criadoEm)));
   }
-  if(!document.getElementById('hg-msg-css')){
-    const st=document.createElement('style'); st.id='hg-msg-css';
-    st.textContent='@keyframes hgMsgPulse{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 0 rgba(220,38,38,.7);}50%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 9px rgba(220,38,38,0);}}';
-    document.head.appendChild(st);
+  function emFalta(){
+    const u=me(), out=[]; const hoje=new Date(); hoje.setHours(0,0,0,0);
+    const lim=new Date(hoje); lim.setDate(lim.getDate()-60);
+    ((window.DB&&window.DB.ordens)||[]).forEach(o=>{
+      try{
+        if(!(o.estado==='concluida'||o.estado==='os_fechada') || o.naoExecutada) return;
+        if(typeof osTecnicoPrincipal==='function' && osTecnicoPrincipal(o)!==u.id) return;
+        if(typeof osServicoNaoFaturavel==='function' && osServicoNaoFaturavel(o)) return;
+        if(typeof window.hgRelDisponibilizadoEm!=='function' || window.hgRelDisponibilizadoEm(o)!==null) return;
+        const d=new Date(String(o.data||'').slice(0,10)+'T00:00:00'); if(isNaN(d)||d<lim) return;
+        const cli=((window.DB.clientes||[]).find(c=>c.id===o.clienteId)||{}).nome||o.clienteNomeSnapshot||'';
+        out.push({id:o.id,texto:'Falta entregar o relatório da OS '+o.id+(cli?' · '+cli:''),acao:()=>{ if(typeof rpAbrirLinhaRelatorio==='function') rpAbrirLinhaRelatorio(o.id); else if(typeof osAbrirDetalhe==='function') osAbrirDetalhe(o.id); }});
+      }catch(e){}
+    });
+    // v16.62 — OS iniciada e por fechar (de dias anteriores) com campos obrigatórios em falta → "Clique aqui" abre a OS
+    ((window.DB&&window.DB.ordens)||[]).forEach(o=>{
+      try{
+        if(o.estado!=='em_curso' || !o.horaIniReal) return;
+        if(typeof osTecnicoPrincipal==='function' && osTecnicoPrincipal(o)!==u.id) return;
+        if(String(o.data||'').slice(0,10)>=new Date().toISOString().slice(0,10)) return;
+        const c=(((window.DB.relatorios_pesquisa||[]).find(r=>r.id===o.id)||{}).campos)||{};
+        const f=[];
+        if(!(c.metodologias||[]).length) f.push('metodologia');
+        if(!(c.equipamentos||[]).length) f.push('tipo de aparelho');
+        if(!String(c.conclusao||'').trim()) f.push('conclusão');
+        if(!String(c.locaisPesquisados||'').trim()) f.push('local da intervenção');
+        if(!f.length) return;
+        out.push({id:o.id,texto:'OS '+o.id+' por fechar — falta: '+f.join(', '),acao:()=>{ if(typeof window.ofcAbrir==='function') window.ofcAbrir(o.id); }});
+      }catch(e){}
+    });
+    return out;
   }
-  function fab(n){
-    let b=document.getElementById('hg-msg-fab');
-    if(!n||document.getElementById('hg-chat')){ if(b) b.remove(); return; }
-    if(!b){
-      b=document.createElement('button'); b.id='hg-msg-fab';
-      b.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:100000;background:#dc2626;color:#fff;border:2px solid #fff;border-radius:999px;padding:10px 18px;font:800 14px Arial,sans-serif;cursor:pointer;animation:hgMsgPulse 1.3s infinite;white-space:nowrap;';
-      b.onclick=()=>{ const p=document.getElementById('hg-msg-pop'); if(p) p.remove(); if(typeof window.hgChatAbrir==='function') window.hgChatAbrir(); };
-      document.body.appendChild(b);
+  function fechar(){ const p=document.getElementById('hg-msg-pop'); if(p) p.remove(); }
+  function desenhar(ms,fa){
+    let ov=document.getElementById('hg-msg-pop');
+    if(!ov){
+      ov=document.createElement('div'); ov.id='hg-msg-pop';
+      ov.style.cssText='position:fixed;inset:0;z-index:100004;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
+      document.body.appendChild(ov);
     }
-    b.textContent='💬 '+n+(n>1?' mensagens':' mensagem')+' da administração';
-  }
-  function popup(ms){
-    if(document.getElementById('hg-msg-pop')||document.getElementById('hg-chat')) return;
+    window._hgFaltas=fa;
     const u=ms[ms.length-1];
-    const ov=document.createElement('div'); ov.id='hg-msg-pop';
-    ov.style.cssText='position:fixed;inset:0;z-index:100004;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
-    ov.innerHTML='<div style="background:#fff;border-radius:16px;padding:20px;width:min(400px,100%);box-shadow:0 10px 40px rgba(0,0,0,.4);">'
-      +'<div style="font-size:18px;font-weight:800;color:#b91c1c;margin-bottom:6px;">💬 Recebeu '+(ms.length>1?ms.length+' mensagens':'uma mensagem')+'</div>'
-      +'<div style="font-size:12px;color:#64748b;margin-bottom:10px;">'+esc(u.deNome||'Administração')+'</div>'
-      +'<div style="background:#f1f5f9;border-radius:10px;padding:12px;font-size:15px;white-space:pre-wrap;word-break:break-word;max-height:35vh;overflow:auto;">'+esc(String(u.texto||'').slice(0,300))+'</div>'
-      +'<div style="display:flex;gap:10px;margin-top:16px;"><button id="hg-mp-d" style="flex:1;padding:13px;border:1px solid #cbd5e1;background:#fff;border-radius:10px;font-size:14px;">Depois</button>'
-      +'<button id="hg-mp-l" style="flex:1;padding:13px;border:0;background:#0f2447;color:#fff;border-radius:10px;font-size:14px;font-weight:700;">Ler agora</button></div></div>';
-    document.body.appendChild(ov);
-    document.getElementById('hg-mp-d').onclick=()=>ov.remove();
-    document.getElementById('hg-mp-l').onclick=()=>{ ov.remove(); if(typeof window.hgChatAbrir==='function') window.hgChatAbrir(); };
-    try{ if(navigator.vibrate) navigator.vibrate([200,100,200]); }catch(e){}
-    try{ if(typeof window.hgNotificar==='function') window.hgNotificar('💬 Mensagem da administração',{body:String(u.texto||'').slice(0,100)}); }catch(e){}
+    let h='<div style="background:#fff;border-radius:16px;padding:20px;width:min(420px,100%);max-height:88vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);">';
+    if(ms.length) h+='<div style="font-size:18px;font-weight:800;color:#b91c1c;margin-bottom:6px;">💬 '+(ms.length>1?ms.length+' mensagens novas':'Mensagem nova')+'</div>'
+      +'<div style="font-size:12px;color:#64748b;margin-bottom:8px;">'+esc(u.deNome||'Administração')+'</div>'
+      +'<div style="background:#f1f5f9;border-radius:10px;padding:12px;font-size:15px;white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;">'+esc(String(u.texto||'').slice(0,300))+'</div>'
+      +'<button id="hg-mp-l" style="width:100%;margin-top:10px;padding:13px;border:0;background:#0f2447;color:#fff;border-radius:10px;font-size:14px;font-weight:700;">Ler agora</button>';
+    if(fa.length) h+='<div style="font-size:16px;font-weight:800;color:#c2410c;margin:'+(ms.length?'18px':'0')+' 0 8px;">⚠️ Informação em falta</div>'
+      +fa.map((f,i)=>'<div style="background:#fff7ed;border:1.5px solid #fdba74;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px;">'+esc(f.texto)
+        +'<div><a href="#" data-i="'+i+'" class="hg-mp-f" style="display:inline-block;margin-top:6px;color:#1d4ed8;font-weight:800;text-decoration:underline;">👉 Clique aqui</a></div></div>').join('');
+    h+='<button id="hg-mp-d" style="width:100%;margin-top:8px;padding:12px;border:1px solid #cbd5e1;background:#fff;border-radius:10px;font-size:14px;">Fechar</button></div>';
+    ov.innerHTML=h;
+    ov.querySelector('#hg-mp-d').onclick=fechar;
+    const l=ov.querySelector('#hg-mp-l'); if(l) l.onclick=()=>{ fechar(); if(typeof window.hgChatAbrir==='function') window.hgChatAbrir(); };
+    ov.querySelectorAll('.hg-mp-f').forEach(a=>a.onclick=ev=>{ ev.preventDefault(); const f=window._hgFaltas[+a.dataset.i]; fechar(); try{ f&&f.acao(); }catch(e){} });
   }
+  let acessoFeito=false;
   function vigia(){
-    const u=me(); if(!u||ADM.includes(u.role)||!window.DB||!window.DB.mensagens_internas) return;
-    const ms=porLer();
-    fab(ms.length);
+    const u=me(); if(!u||ADM.includes(u.role)||!window.DB||!window.DB.mensagens_internas||!window.DB.ordens) return;
+    if(document.getElementById('hg-chat')){ fechar(); return; }
+    const ms=porLer(), fa=emFalta();
+    const aberto=!!document.getElementById('hg-msg-pop');
+    if(aberto){ if(!ms.length&&!fa.length) fechar(); else desenhar(ms,fa); return; }   // corrigido → fecha / atualiza
     const k='hg_msg_pop_'+u.id; let vistas=[]; try{ vistas=JSON.parse(localStorage.getItem(k)||'[]'); }catch(e){}
     const novas=ms.filter(m=>!vistas.includes(m.id||m._firebaseId));
-    if(novas.length){
-      try{ localStorage.setItem(k,JSON.stringify([...vistas,...novas.map(m=>m.id||m._firebaseId)].slice(-400))); }catch(e){}
-      popup(ms);
-    }
+    const sk='hg_acesso_'+u.id; let jaAcesso=false; try{ jaAcesso=sessionStorage.getItem(sk)==='1'; }catch(e){}
+    if(novas.length||(!jaAcesso&&!acessoFeito&&(ms.length||fa.length))){
+      acessoFeito=true; try{ sessionStorage.setItem(sk,'1'); }catch(e){}
+      if(novas.length){
+        try{ localStorage.setItem(k,JSON.stringify([...vistas,...novas.map(m=>m.id||m._firebaseId)].slice(-400))); }catch(e){}
+        try{ if(navigator.vibrate) navigator.vibrate([200,100,200]); }catch(e){}
+        try{ if(typeof window.hgNotificar==='function') window.hgNotificar('💬 Mensagem da administração',{body:String(ms[ms.length-1].texto||'').slice(0,100)}); }catch(e){}
+      }
+      desenhar(ms,fa);
+    } else if(!jaAcesso){ acessoFeito=true; try{ sessionStorage.setItem(sk,'1'); }catch(e){} }
   }
   setInterval(()=>{ try{ vigia(); }catch(e){} },2000);
+})();
+</script>
+<script>
+// v16.61 — Limpar testes: encontra agendamentos (OS) e relatórios a validar que tenham a palavra "teste" (ou "testes"),
+// mostra a lista, e só apaga depois de confirmares. As OS vão para o Arquivo Morto (recuperáveis); relatórios e avisos são apagados.
+(function(){
+  'use strict';
+  const GEST=['admin','gerente','supervisor'];
+  const norm=v=>String(v==null?'':v).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  const RE=/\btestes?\b/;
+  const tem=v=>RE.test(norm(v));
+  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const cliNome=o=>{ const c=(window.DB.clientes||[]).find(x=>x.id===o.clienteId)||{}; return c.nome||o.clienteNomeSnapshot||o.clienteNome||''; };
+  const osTexto=o=>[cliNome(o),o.clienteNomeSnapshot,o.obs,o.notaInterna,o.contactNome,o.fracao].join(' | ');
+  const relTexto=r=>Object.values(r.campos||{}).filter(v=>typeof v==='string').join(' | ');
+  function achar(){
+    const ordens=(window.DB.ordens||[]).filter(o=>tem(osTexto(o)));
+    const idsOS=new Set(ordens.map(o=>o.id));
+    const rels=(window.DB.relatorios_pesquisa||[]).filter(r=>{
+      if(idsOS.has(r.id)) return true;
+      const o=(window.DB.ordens||[]).find(x=>x.id===r.id)||{};
+      return r.relatorioEstado==='preliminar' && tem(relTexto(r)+' | '+cliNome(o));
+    });
+    const idsRel=new Set(rels.map(r=>r.id));
+    const msgs=(window.DB.mensagens_internas||[]).filter(m=>m.osId && (idsOS.has(m.osId)||idsRel.has(m.osId)) );
+    return {ordens,rels,msgs};
+  }
+  window.hgLimparTestes=function(){
+    if(!GEST.includes(window.currentUser&&window.currentUser.role)){ try{ toast('Só a gestão pode limpar testes.','🚫'); }catch(e){} return; }
+    const {ordens,rels,msgs}=achar();
+    document.getElementById('hg-lt')?.remove();
+    const ov=document.createElement('div'); ov.id='hg-lt';
+    ov.style.cssText='position:fixed;inset:0;z-index:100010;background:rgba(15,36,71,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Arial,sans-serif;';
+    const lin=ordens.slice(0,40).map(o=>'<div style="padding:5px 0;border-top:1px solid #eef2f6;font-size:13px;"><b>'+esc(o.id)+'</b> · '+esc(cliNome(o)||'—')+' · '+esc(o.data||'')+' · '+esc(o.estado||'')+'</div>').join('');
+    const relSo=rels.filter(r=>!ordens.some(o=>o.id===r.id));
+    const linR=relSo.slice(0,20).map(r=>'<div style="padding:5px 0;border-top:1px solid #eef2f6;font-size:13px;"><b>'+esc(r.id)+'</b> · só o relatório</div>').join('');
+    ov.innerHTML='<div style="background:#fff;border-radius:14px;padding:18px;width:min(520px,100%);max-height:88vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);">'
+      +'<div style="font-size:17px;font-weight:800;color:#0f2447;">🧹 Limpar testes</div>'
+      +'<div style="font-size:13px;color:#64748b;margin:4px 0 10px;">Procurei a palavra <b>teste</b> no nome do cliente, observações, nota interna, contacto, fração e nos textos dos relatórios.</div>'
+      +(ordens.length||rels.length?
+        '<div style="background:#fff7ed;border:1.5px solid #fdba74;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:10px;"><b>'+ordens.length+'</b> agendamento(s)/OS · <b>'+rels.length+'</b> relatório(s) · <b>'+msgs.length+'</b> aviso(s) de validação/mensagens ligadas</div>'
+        +'<div style="font-size:12px;color:#64748b;">As OS vão para o <b>Arquivo Morto</b> (recuperáveis). Os relatórios e os avisos são apagados.</div>'
+        +'<div style="margin-top:8px;">'+lin+(ordens.length>40?'<div style="font-size:12px;color:#64748b;padding-top:6px;">… e mais '+(ordens.length-40)+'</div>':'')+linR+'</div>'
+        :'<div style="text-align:center;padding:22px;color:#16a34a;font-weight:700;">Não há nada com a palavra "teste" ✅</div>')
+      +'<div style="display:flex;gap:8px;margin-top:14px;"><button onclick="document.getElementById(\'hg-lt\').remove()" style="flex:1;padding:13px;border:1px solid #cbd5e1;background:#fff;border-radius:10px;font-size:14px;cursor:pointer;">'+((ordens.length||rels.length)?'Cancelar':'Fechar')+'</button>'
+      +((ordens.length||rels.length)?'<button id="hg-lt-ok" onclick="hgLimparTestesExecutar()" style="flex:1;padding:13px;border:0;background:#b91c1c;color:#fff;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;">🗑 Apagar tudo isto</button>':'')+'</div></div>';
+    document.body.appendChild(ov);
+  };
+  window.hgLimparTestesExecutar=async function(){
+    const {ordens,rels,msgs}=achar();
+    if(!ordens.length && !rels.length) return;
+    if(!confirm('Apagar '+ordens.length+' OS, '+rels.length+' relatório(s) e '+msgs.length+' aviso(s)?\n\nAs OS ficam no Arquivo Morto. Os relatórios e avisos não se recuperam.')) return;
+    const b=document.getElementById('hg-lt-ok'); if(b){ b.disabled=true; b.textContent='⏳ A apagar...'; }
+    const me=window.currentUser||{}, agora=new Date().toISOString(); let ok=0, falhas=[];
+    for(const m of msgs){ try{ await window.fsDel('mensagens_internas', m._firebaseId||m.id); ok++; }catch(e){ falhas.push('aviso '+(m.id||'')); } }
+    for(const r of rels){ try{ await window.fsDel('relatorios_pesquisa', r.id); ok++; }catch(e){ falhas.push('relatório '+r.id); } }
+    for(const o of ordens){
+      try{
+        const arqId='arq_ordens_'+o.id+'_'+Date.now();
+        await window.fsSet('arquivo_morto', arqId, {id:arqId,tipo:'ordens',colOriginal:'ordens',idOriginal:o.id,dadosOriginais:o,arquivadoPor:me.name||me.email||'',arquivadoEm:agora,excluida:true,motivoExclusao:'Limpeza de testes',autorizadaPor:me.name||''});
+        await window.fsDel('ordens', o.id); ok++;
+      }catch(e){ falhas.push('OS '+o.id); }
+    }
+    const idsO=new Set(ordens.map(o=>o.id)), idsR=new Set(rels.map(r=>r.id)), idsM=new Set(msgs.map(m=>m._firebaseId||m.id));
+    window.DB.ordens=(window.DB.ordens||[]).filter(o=>!idsO.has(o.id)||falhas.includes('OS '+o.id));
+    window.DB.relatorios_pesquisa=(window.DB.relatorios_pesquisa||[]).filter(r=>!idsR.has(r.id)||falhas.includes('relatório '+r.id));
+    window.DB.mensagens_internas=(window.DB.mensagens_internas||[]).filter(m=>!idsM.has(m._firebaseId||m.id));
+    try{ if(typeof auditLog==='function') auditLog('limpeza_testes','Limpeza de testes: '+ordens.length+' OS, '+rels.length+' relatórios, '+msgs.length+' avisos por '+(me.name||me.email||'')); }catch(e){}
+    document.getElementById('hg-lt')?.remove();
+    try{ if(typeof osRenderLista==='function') osRenderLista(); }catch(e){}
+    try{ if(typeof osRenderAgenda==='function') osRenderAgenda(); }catch(e){}
+    try{ if(typeof rpRender==='function') rpRender(); }catch(e){}
+    try{ if(typeof renderSidebar==='function') renderSidebar(); }catch(e){}
+    try{ if(document.getElementById('val-painel')?.classList.contains('on')) valAbrirPainel(); }catch(e){}
+    try{ toast(falhas.length?('Apagado, mas falharam: '+falhas.slice(0,5).join(', ')):'✅ Testes apagados ('+ok+' registos).', falhas.length?'⚠️':'✅'); }catch(e){}
+  };
+})();
+</script>
+<script>
+// v16.62 — Técnico: não abre OS de um dia enquanto tiver trabalho em curso de outro dia, a não ser que esse trabalho esteja em pausa.
+(function(){
+  const dia=o=>String(o&&o.data||'').slice(0,10);
+  function bloqueio(id){
+    const u=window.currentUser; if(!u||u.role!=='tecnico') return null;
+    const alvo=(window.DB.ordens||[]).find(x=>x.id===id); if(!alvo) return null;
+    return (window.DB.ordens||[]).find(o=>o.id!==id && o.estado==='em_curso' && o.horaIniReal && !o.pausaAtiva
+      && dia(o)!==dia(alvo) && typeof osTecnicoPrincipal==='function' && osTecnicoPrincipal(o)===u.id) || null;
+  }
+  function envolver(nome){
+    const f=window[nome]; if(typeof f!=='function'||f._hgBloq) return;
+    const w=function(id){
+      let b=null; try{ b=bloqueio(id); }catch(e){}
+      if(b){
+        try{ toast('Tens a OS '+b.id+' ('+dia(b).split('-').reverse().join('/')+') em curso. Fecha-a ou põe-a em pausa antes de abrir outra de outro dia.','⛔'); }catch(e){}
+        try{ if(typeof window.ofcAbrir==='function') window.ofcAbrir.call(this,b.id); }catch(e){}
+        return;
+      }
+      return f.apply(this,arguments);
+    };
+    w._hgBloq=true; window[nome]=w;
+  }
+  envolver('ofcAbrir'); envolver('osAbrirDetalhe');
 })();
 </script>
 </body>

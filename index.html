@@ -7235,10 +7235,12 @@ window._commSetFiltro=_commSetFiltro;
 window.HG_COMISSAO_PRAZO_REL_DIAS = 4;
 window.hgRelDisponibilizadoEm = function(o){
   const rel=((window.DB&&window.DB.relatorios_pesquisa)||[]).find(r=>r.id===(o&&o.id));
-  if(!rel) return null;
-  const feito = window.relatorioFeito(rel) || rel.relatorioEstado==='preliminar' || rel.relatorioEstado==='definitivo';
+  // v16.63 — o pedido de validação que o técnico enviou (mensagem interna) também prova que o relatório foi entregue
+  const msg=((window.DB&&window.DB.mensagens_internas)||[]).find(m=>m.tipo==='relatorio_validar' && m.osId===(o&&o.id));
+  if(!rel && !msg) return null;
+  const feito = (rel && (window.relatorioFeito(rel) || rel.relatorioEstado==='preliminar' || rel.relatorioEstado==='definitivo' || !!rel.validadoEm || !!rel.definitivoEm)) || !!msg;
   if(!feito) return null;
-  const ts=[rel.prontoEm, rel.fechadoEm, rel.definitivoEm, rel.enviadoEm].filter(Boolean).map(x=>new Date(x).getTime()).filter(n=>!isNaN(n));
+  const ts=[rel&&rel.prontoEm, rel&&rel.fechadoEm, rel&&rel.definitivoEm, rel&&rel.enviadoEm, msg&&msg.criadoEm].filter(Boolean).map(x=>new Date(x).getTime()).filter(n=>!isNaN(n));
   if(ts.length) return Math.min.apply(null, ts);
   const c=o&&o.concluidoEm?new Date(o.concluidoEm).getTime():NaN;
   return isNaN(c)?0:c;                      // feito mas sem data guardada: não penaliza
@@ -41525,8 +41527,17 @@ window.abrirApresentacaoGrupo = function(){
     if(!t) return '—';
     const x=new Date(t), rel=((window.DB&&window.DB.relatorios_pesquisa)||[]).find(r=>r.id===(o&&o.id))||{};
     const L={prontoEm:'relatório pronto',fechadoEm:'OS fechada',definitivoEm:'validado pela administração',enviadoEm:'enviado ao cliente'};
-    const k=Object.keys(L).find(k=>rel[k] && new Date(rel[k]).getTime()===t);
-    return fmtD(dISO(t))+' às '+p2(x.getHours())+':'+p2(x.getMinutes())+' ('+(k?L[k]:'OS concluída')+')';
+    let k=Object.keys(L).find(k=>rel[k] && new Date(rel[k]).getTime()===t);
+    const msg=((window.DB&&window.DB.mensagens_internas)||[]).find(m=>m.tipo==='relatorio_validar' && m.osId===(o&&o.id));
+    const origem=k?L[k]:((msg&&new Date(msg.criadoEm).getTime()===t)?'pedido de validação do técnico':'OS concluída');
+    return fmtD(dISO(t))+' às '+p2(x.getHours())+':'+p2(x.getMinutes())+' ('+origem+')';
+  };
+  // diagnóstico: o que está gravado quando o sistema diz que o relatório não foi entregue
+  window.hgRelDiagTxt=function(o){
+    const rel=((window.DB&&window.DB.relatorios_pesquisa)||[]).find(r=>r.id===(o&&o.id));
+    if(!rel) return ' [não há relatório gravado com o nº '+(o&&o.id)+']';
+    const v=x=>x?String(x).slice(0,16).replace('T',' '):'—';
+    return ' [no relatório: estado='+(rel.estado||'—')+'; fase='+(rel.relatorioEstado||'—')+'; pronto='+v(rel.prontoEm)+'; fechado='+v(rel.fechadoEm)+'; validado='+v(rel.definitivoEm||rel.validadoEm)+'; enviado='+v(rel.enviadoEm)+']';
   };
 
   // v16.63 — dias que o técnico demorou a enviar o relatório (do início da OS ao envio para validação)
@@ -41554,7 +41565,7 @@ window.abrirApresentacaoGrupo = function(){
     const limMs=new Date(ini+'T23:59:59').getTime()+dias*86400000, limTxt=fmtD(dISO(limMs));
     const t=(typeof window.hgRelDisponibilizadoEm==='function')?window.hgRelDisponibilizadoEm(o):null;
     if(t===null){
-      if(Date.now()>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório não entregue à administração no prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};
+      if(Date.now()>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório não entregue à administração no prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'+window.hgRelDiagTxt(o)};
       return {pend:true, grupo:'pendente', txt:'Relatório ainda por entregar — prazo até '+limTxt+' ('+dias+' dias desde o início da OS, '+fmtD(ini)+')'};
     }
     if(t>0 && t>limMs) return {perm:true, grupo:'relatorio', txt:'Relatório enviado pelo técnico a '+window.hgEnviadoTxt(o)+', fora do prazo de '+dias+' dias (OS iniciada a '+fmtD(ini)+', limite '+limTxt+')'};

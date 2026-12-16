@@ -3,7 +3,7 @@
 <head>
 <script>
 // v16.61 — Retorno de rastreador químico pedido pelo técnico: o cartão da OS na agenda do admin fica laranja, a piscar e com 'RETORNO SOLICITADO'; técnico recebe aviso bem visível (botão vermelho + janela) quando tem mensagem da administração.
-// v16.63 — Lâmpada UV marcada nos equipamentos = leitura feita → não sugere nem agenda retorno; 'Relatórios a validar' e a lista de OS fora da comissão mostram o dia e a hora em que o técnico enviou o relatório.
+// v16.63 — Lâmpada UV marcada nos equipamentos = leitura feita → não sugere nem agenda retorno; 'Relatórios a validar' e a lista de OS fora da comissão mostram o dia e a hora em que o técnico enviou o relatório. Relatório de comissão (itens 2 e 4): coluna 'Dias a enviar relatório'.
 // v16.62 — Técnico: sem mensagens fixas; aviso só no acesso / informação em falta com "Clique aqui".
 // v16.61 — Relatório validado sai logo da lista de validação (corrigido para todos os administradores); nova ferramenta 🧹 Limpar testes.
 // v16.50 — Comissões (novo motor): base = Receita por técnico; comissão no mês do pagamento; relatório até 5 dias desde o início da OS; garantia nunca mais entra + abatimento com saldo que transita; relatório transparente (conciliação receita→base, OS excluídas com motivo); tudo imprimível.
@@ -41529,6 +41529,22 @@ window.abrirApresentacaoGrupo = function(){
     return fmtD(dISO(t))+' às '+p2(x.getHours())+':'+p2(x.getMinutes())+' ('+(k?L[k]:'OS concluída')+')';
   };
 
+  // v16.63 — dias que o técnico demorou a enviar o relatório (do início da OS ao envio para validação)
+  window.hgDiasEnvioRel=function(o){
+    const t=(typeof window.hgRelDisponibilizadoEm==='function')?window.hgRelDisponibilizadoEm(o):null;
+    if(!t) return null;
+    const a=new Date(window.hgInicioOSData(o)+'T00:00:00'), b=new Date(dISO(t)+'T00:00:00');
+    if(isNaN(a)||isNaN(b)) return null;
+    return Math.round((b-a)/86400000);
+  };
+  function diasEnvioCel(o){
+    const n=o?window.hgDiasEnvioRel(o):null;
+    if(n===null) return '<span style="color:#b45309;font-weight:700;" title="Relatório ainda não enviado para validação">não enviado</span>';
+    const lim=window.HG_COMISSAO_PRAZO_REL_DIAS, tip=esc(window.hgEnviadoTxt(o));
+    const txt=n<=0?'no próprio dia':(n===1?'1 dia':n+' dias');
+    return '<span style="font-weight:700;color:'+(n>lim?'#b91c1c':'#15803d')+';" title="Enviado a '+tip+'">'+txt+'</span>';
+  }
+
   // ── avaliação do relatório (prazo de 5 dias desde o início da OS) ──
   function avalRelatorio(o){
     const d=String(o.data||'').slice(0,10);
@@ -41725,13 +41741,13 @@ window.abrirApresentacaoGrupo = function(){
     const body=list.map(r=>{
       const orig=(r.mesTrab<mes)?'<span style="color:#b45309;font-weight:700;">Transitada de '+MES3[+r.mesTrab.slice(5)-1]+' '+r.mesTrab.slice(0,4)+'</span>':'Do próprio mês';
       return `<tr><td style="${TD}">${esc(r.id)}</td><td style="${TD}">${esc(r.cliente)}</td><td style="${TD}">${esc(r.servico||'—')}</td>
-        <td style="${TD}">${fmtD(r.dataFim)}</td>${comPag?`<td style="${TD}">${fmtD(r.dataPag)}</td><td style="${TD}">${orig}</td>`:''}
+        <td style="${TD}">${fmtD(r.dataFim)}</td><td style="${TD}">${diasEnvioCel(r.o)}</td>${comPag?`<td style="${TD}">${fmtD(r.dataPag)}</td><td style="${TD}">${orig}</td>`:''}
         <td style="${TD}${R}">${eur(r.net)}</td><td style="${TD}${R}">${pct(r.taxa)}${(typeof hgBonusSabado==='function'&&hgBonusSabado({data:r.dataOS,servicoId:r.o.servicoId}))?' 📅':''}</td><td style="${TD}${R}font-weight:700;">${eur(r.com)}</td></tr>`;
     }).join('');
     return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr>
-      <th style="${TH}">OS</th><th style="${TH}">Cliente</th><th style="${TH}">Serviço</th><th style="${TH}">Fim do trabalho</th>${comPag?`<th style="${TH}">Recebida em</th><th style="${TH}">Origem</th>`:''}
+      <th style="${TH}">OS</th><th style="${TH}">Cliente</th><th style="${TH}">Serviço</th><th style="${TH}">Fim do trabalho</th><th style="${TH}">Dias a enviar relatório</th>${comPag?`<th style="${TH}">Recebida em</th><th style="${TH}">Origem</th>`:''}
       <th style="${TH}${R}">Valor s/IVA</th><th style="${TH}${R}">%</th><th style="${TH}${R}">Comissão</th></tr></thead><tbody>${body}</tbody>
-      <tfoot><tr><td colspan="${comPag?6:4}" style="padding:6px;font-weight:800;">Total (${list.length} OS)</td><td style="padding:6px;${R}font-weight:800;">${eur(tb)}</td><td></td><td style="padding:6px;${R}font-weight:800;">${eur(tc)}</td></tr></tfoot></table></div>`;
+      <tfoot><tr><td colspan="${comPag?7:5}" style="padding:6px;font-weight:800;">Total (${list.length} OS)</td><td style="padding:6px;${R}font-weight:800;">${eur(tb)}</td><td></td><td style="padding:6px;${R}font-weight:800;">${eur(tc)}</td></tr></tfoot></table></div>`;
   }
 
   const LABEL={
@@ -41788,8 +41804,8 @@ window.abrirApresentacaoGrupo = function(){
     if(!itens.length) return '<div style="font-size:12px;color:#15803d;padding:4px 0;">✅ Todas as OS do mês entram na comissão (ou já entraram).</div>';
     const ord={'#b91c1c':0,'#b45309':1};
     itens.sort((a,b)=>(ord[a.cor]-ord[b.cor])||(a.r.dataFim<b.r.dataFim?-1:1));
-    return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${TH}">OS</th><th style="${TH}">Cliente</th><th style="${TH}">Serviço</th><th style="${TH}">Início da OS</th><th style="${TH}">Fim</th><th style="${TH}${R}">Valor s/IVA</th><th style="${TH}">Situação</th><th style="${TH}">Motivo</th></tr></thead><tbody>
-      ${itens.map(({r,sit,cor,motivo})=>`<tr><td style="${TD}">${esc(r.id)}</td><td style="${TD}">${esc(r.cliente)}</td><td style="${TD}">${esc(r.servico||'—')}</td><td style="${TD}">${fmtD(r.inicio)}</td><td style="${TD}">${fmtD(r.dataFim)}</td><td style="${TD}${R}">${eur(r.net)}</td><td style="${TD}font-weight:700;color:${cor};white-space:nowrap;">${sit}</td><td style="${TD}color:${cor};">${esc(motivo)}</td></tr>`).join('')}
+    return `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${TH}">OS</th><th style="${TH}">Cliente</th><th style="${TH}">Serviço</th><th style="${TH}">Início da OS</th><th style="${TH}">Fim</th><th style="${TH}">Dias a enviar relatório</th><th style="${TH}${R}">Valor s/IVA</th><th style="${TH}">Situação</th><th style="${TH}">Motivo</th></tr></thead><tbody>
+      ${itens.map(({r,sit,cor,motivo})=>`<tr><td style="${TD}">${esc(r.id)}</td><td style="${TD}">${esc(r.cliente)}</td><td style="${TD}">${esc(r.servico||'—')}</td><td style="${TD}">${fmtD(r.inicio)}</td><td style="${TD}">${fmtD(r.dataFim)}</td><td style="${TD}">${diasEnvioCel(r.o)}</td><td style="${TD}${R}">${eur(r.net)}</td><td style="${TD}font-weight:700;color:${cor};white-space:nowrap;">${sit}</td><td style="${TD}color:${cor};">${esc(motivo)}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
 

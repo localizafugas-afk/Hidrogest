@@ -3988,6 +3988,7 @@ Localiza Fugas
     </div>
     <div class="mf">
       <button class="btn btn-ghost" onclick="closeMo('mo-os-edit')">Cancelar</button>
+      <button class="btn btn-ghost" style="border:1.5px solid #1e3a5f;color:#1e3a5f;font-weight:700;" onclick="osGuardarEdicao(true)">💾 Guardar (sem notificar)</button>
       <button class="btn btn-primary" onclick="osGuardarEdicao()">Guardar e notificar cliente</button>
     </div>
   </div>
@@ -14893,7 +14894,7 @@ function auditOSDiff(antes, depois, ctx){
   }catch(e){ console.warn('auditOSDiff falhou', e); }
 }
 
-async function osGuardarEdicao(){
+async function osGuardarEdicao(semNotificar){   // v16.63 — semNotificar=true: só grava, sem email ao cliente nem aviso aos técnicos
   const o=(window.DB.ordens||[]).find(x=>x.id===editingOsId); if(!o) return;
   const tecs=[...document.querySelectorAll('#ose-tec-checkboxes input:checked')].map(x=>x.value);
   const srvId=document.getElementById('ose-srv')?.value||o.servicoId;
@@ -14983,6 +14984,12 @@ async function osGuardarEdicao(){
     await auditLog('alteracao_valor_os', `OS ${editingOsId}: ${_alteracoes.map(a=>`${a.campo} ${a.anterior}€→${a.novo}€`).join(', ')} por ${window.currentUser?.name}`);
   }
 
+  if(semNotificar===true){
+    try{ auditLog('os_guardada_sem_notificar','OS '+editingOsId+' guardada sem notificar o cliente por '+(window.currentUser?.name||'')); }catch(_e){}
+    closeMo('mo-os-edit');
+    toast('OS guardada (sem notificar o cliente).','💾');
+    return;
+  }
   const cli=(window.DB.clientes||[]).find(x=>x.id===o.clienteId);
   const srv=(window.DB.servicos||[]).find(x=>x.id===srvId);
   const tipoEmailEdit = updated.estado==='cancelada'?'cancelamento':updated.estado==='concluida'?'concluida':'alteracao';
